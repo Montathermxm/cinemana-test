@@ -3546,6 +3546,22 @@
       var files = asList(r).filter(function (x) { return x && x.videoUrl; });
       w('ملفات: ' + files.map(function (f) { return f.resolution; }).join(', '));
       var seq = Promise.resolve();
+      // وقت طلب واحد بس (لحد ما يرد السيرفر بأول جواب): API وسيرفر الفيديو، مرتين (الثانية على اتصال مفتوح)
+      var one = function (label, url, cors) {
+        return new Promise(function (ok) {
+          var t0 = Date.now(), done = function (r) { w(label + ': ' + r + ' ' + ((Date.now() - t0) / 1000).toFixed(2) + 'ث'); ok(); };
+          if (cors) { xhr(url).then(function () { done('OK'); }, function (e) { done('ERR ' + e.message); }); return; }
+          if (!window.fetch || !window.AbortController) { ok(); return; }
+          var ac = new AbortController(), tm = setTimeout(function () { ac.abort(); }, 15000);
+          fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ac.signal }).then(function () { clearTimeout(tm); done('رد'); ac.abort(); }, function (e) { clearTimeout(tm); done('ERR ' + (e && e.name)); });
+        });
+      };
+      var f0 = files.filter(function (f) { return resNum(f) === 360; })[0] || files[0];
+      ['com', 'cc'].forEach(function (t) {
+        seq = seq.then(function () { return one('API .' + t, host(API_PATH, t) + 'transcoddedFiles/id/' + nb + '?x=' + Date.now(), true); })
+          .then(function () { return one('فيديو .' + t + ' (1)', host(f0.videoUrl, t), false); })
+          .then(function () { return one('فيديو .' + t + ' (2)', host(f0.videoUrl, t), false); });
+      });
       // نجرب بعنصر فيديو حقيقي (مثل المشغل بالضبط، وما يحتاج CORS مثل XHR): وقت أول معلومات، وأول صورة، والقفز لنص الفلم (مثل الإكمال)
       var pick = files.filter(function (f) { var n = resNum(f); return n >= 360 && n <= 720; });
       if (!pick.length) pick = files.slice(0, 2);
