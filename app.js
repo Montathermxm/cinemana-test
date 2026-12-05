@@ -3890,7 +3890,7 @@
       P.files = files;
       var pref = startQuality();
       P.q = files.filter(function (f) { return resNum(f) <= pref; })[0] || files[files.length - 1];
-      P.stalls = [];
+      P.stalls = []; P.okSecs = 0; P.userQ = false; P.autoQ = netAuto() && pref < (store('quality') || 720);   // بدينا بأقل من المفضلة بسبب النت الضعيف قبل
       load(P.q.videoUrl, startAt || 0);
     }).catch(function (e) {
       if (P.tok !== playTok || P.el.hidden) return;
@@ -4152,7 +4152,7 @@
       $('#tCur').textContent = fmtTime(v.currentTime); $('#tDur').textContent = fmtTime(v.duration);
     }
     var c = P.cues, t = v.currentTime - (P.subShift || 0), txt = '';
-    if (!v.paused && P.lastStatT != null) { var dd = v.currentTime - P.lastStatT; if (dd > 0 && dd < 3) P.statAcc = (P.statAcc || 0) + dd; }
+    if (!v.paused && P.lastStatT != null) { var dd = v.currentTime - P.lastStatT; if (dd > 0 && dd < 3) { P.statAcc = (P.statAcc || 0) + dd; if (P.autoQ && (P.okSecs = (P.okSecs || 0) + dd) > 240) netUp(); } }
     P.lastStatT = v.currentTime;
     if (v.currentTime > 0) P.lastT = v.currentTime;
     var seg = null;
@@ -4199,7 +4199,7 @@
     var fast = !P.started && !P.fastTried;
     stallT = setTimeout(function () { if (P.el.hidden || !P.v.src) return; if (fast) P.fastTried = 1; recover('stall'); }, fast ? 8000 : 20000);
   }
-  P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; if (P.started && !P.waitAt && Date.now() - (P.seekAt || 0) > 4000) P.waitAt = Date.now(); armStall(); netStall(); });
+  P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; if (P.started && !P.waitAt && Date.now() - (P.seekAt || 0) > 4000) { P.waitAt = Date.now(); P.okSecs = 0; } armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
   P.v.addEventListener('progress', function () { if (!P.started && !P.el.hidden && P.v.src) armStall(); });   // قبل ما يبدي: ما نبدّل السيرفر إذا البيانات دا توصل (بطيء بس شغّال)
   P.v.addEventListener('playing', function () { if (!P.started && P.playAt) { plog('بداية', { ms: Date.now() - P.playAt }); if (!P.switched) srvAdd(curDom(), Date.now() - P.playAt); } if (P.waitAt) { plog('تقطيع', { ms: Date.now() - P.waitAt }); P.waitAt = 0; } P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
@@ -4219,11 +4219,27 @@
     if (now - (P.loadAt || 0) < 8000 || now - (P.seekAt || 0) < 4000) return;   // التحميل الأول والتقديم مو تقطيع
     P.stalls = (P.stalls || []).filter(function (t) { return now - t < 120000; }); P.stalls.push(now);
     if (P.stalls.length < 3) return;
-    var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q); })[0];
+    if (P.userQ) return;   // المستخدم اختار الجودة بنفسه بهالتشغيل
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);   // الآيفون: 360/480 القفز بيها ما يوصل، فما ننزل تحت 720
+    var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q) && (!ios || resNum(f) >= 720); })[0];
     if (!lower) return;
-    P.stalls = []; store('netSlow', { q: resNum(lower), at: now }); plog('نت ضعيف', { to: resLabel(lower) });
+    P.stalls = []; P.autoQ = true; P.okSecs = 0; store('netSlow', { q: resNum(lower), at: now }); plog('نت ضعيف', { to: resLabel(lower) });
     toast('📶 النت ضعيف، نزّلت الجودة لـ ' + resLabel(lower) + ' حتى ما يقطّع', 5000);
     var t = v.currentTime; P.q = lower; load(lower.videoUrl, t, true);
+  }
+  // الجودة ترجع وحدها: إذا نزّلناها (أو بدينا بأقل من المفضلة بسبب النت)، و4 دقايق تشغيل بدون تقطيع → نصعد درجة وحدة
+  function netUp() {
+    var v = P.v;
+    if (!P.autoQ || P.userQ || !netAuto() || !P.q || P.el.hidden || v.paused) return;
+    var pref = store('quality') || 720;
+    var ups = P.files.filter(function (f) { return resNum(f) > resNum(P.q) && resNum(f) <= pref; });
+    var up = ups[ups.length - 1];   // الملفات مرتبة من الأعلى، فالأخير = الدرجة اللي فوگها مباشرة
+    P.okSecs = 0;
+    if (!up) { P.autoQ = false; return; }
+    if (resNum(up) >= pref) { store('netSlow', null); P.autoQ = false; } else store('netSlow', { q: resNum(up), at: Date.now() });
+    plog('النت تحسّن', { to: resLabel(up) });
+    toast('📶 النت تحسّن، رجّعت الجودة لـ ' + resLabel(up), 4000);
+    var t = v.currentTime; P.q = up; P.stalls = []; load(up.videoUrl, t, true);
   }
   function recover(why) {
     clearTimeout(stallT);
@@ -4272,7 +4288,7 @@
       }
       else if (a === 'quality') {
         openMenu('الجودة', P.files.map(function (f) { return { label: resLabel(f), f: f, on: f === P.q }; }),
-          function (o) { var t = P.v.currentTime; P.q = o.f; store('quality', resNum(o.f)); load(o.f.videoUrl, t); });
+          function (o) { var t = P.v.currentTime; P.q = o.f; P.userQ = true; P.autoQ = false; store('netSlow', null); store('quality', resNum(o.f)); load(o.f.videoUrl, t); });
       } else if (a === 'server') {
         var curT = (String(P.cur || '').match(/\.shabakaty\.(com|cc)/i) || [0, tld()])[1].toLowerCase();
         openMenu('السيرفر', [{ label: '.com', t: 'com', on: curT === 'com' }, { label: '.cc', t: 'cc', on: curT === 'cc' }],
