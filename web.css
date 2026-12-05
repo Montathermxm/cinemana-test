@@ -23,7 +23,84 @@ html.web, .web body { overflow: hidden; }
 .web-touch #seekbar::before { content: ''; position: absolute; left: -12px; right: -12px; top: -40px; bottom: -40px; }
 .web-touch #barKnob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
 #webKeys { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 35; font: 700 30px system-ui; padding: 22px 40px; border-radius: 18px; border: 0; background: #ffcc55; color: #2a1405; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
-#rotateMsg { display: none; }
-html.portrait #rotateMsg { display: flex; position: fixed; inset: 0; z-index: 200; background: #0b141d; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 30px; }
-html.portrait #rotateMsg b { font-size: 200px; }
-html.portrait #rotateMsg span { font-size: 70px; font-weight: 800; }
+
+/* ===== المشغل مدوّر بالموبايل الواقف (يطلع دائماً بالعرض) ===== */
+.port #player { left: 0; top: 0; right: auto; bottom: auto; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); }
+.port #vbox, .land #vbox { width: 100%; height: 100%; }
+
+/* ===== الموبايل (العرض والطول): أحجام للإصبع ===== */
+.phone #touchBack { width: 84px; height: 84px; top: 18px; left: 18px; }
+.phone #touchBack svg { width: 46px; height: 46px; }
+.phone .pick-in { min-width: 0; max-width: 94vw; max-height: 88vh; padding: 20px; }
+.phone .pick-in.te { min-width: 0; width: 94vw; }
+.phone .pick-list { max-width: none; max-height: 70vh; }
+.phone .msg { margin-top: 70px; font-size: 30px; }
+.phone #menu { min-width: 0; max-width: 90%; max-height: 86%; overflow-y: auto; }
+.phone #subs { left: 40px; right: 40px; }
+.phone #osd { padding: 24px 40px 30px; }
+.phone .pc { font-size: 24px; padding: 12px 18px; }
+
+/* ===== الموبايل واقف: تصميم خاص ===== */
+.port #side { top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 118px; padding: 0; display: flex; overflow-x: auto; overflow-y: hidden;
+  background: rgba(7,13,19,.98); box-shadow: 0 -10px 30px rgba(0,0,0,.5); scrollbar-width: none; }
+.port #side::-webkit-scrollbar { display: none; }
+.port #side.open { width: auto; box-shadow: 0 -10px 30px rgba(0,0,0,.5); }
+.port #side .brand { display: none; }
+.port #menu-nav { display: flex; flex-direction: row; max-height: none; overflow: visible; }
+.port .nav { flex-direction: column; justify-content: center; gap: 6px; width: auto; min-width: 104px; height: 118px; padding: 0 10px; }
+.port .nav span { opacity: 1; font-size: 17px; white-space: nowrap; }
+.port .nav:focus { box-shadow: inset 0 5px 0 #e3262f; }
+.port #view { right: 0; bottom: 118px; }
+.port .page { padding: 26px 24px 60px; }
+.port .page-title { font-size: 40px; }
+.port .page-head { gap: 12px; }
+.port .fbar { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+.port .fbtn { min-width: 0; flex: 0 0 auto; }
+.port .hero { height: 560px; }
+.port .hero-info { top: auto; bottom: 150px; right: 24px; left: 24px; width: auto; }
+.port .hero-title { font-size: 46px; }
+.port .hero-desc { display: none; }
+.port .hero-meta { font-size: 22px; flex-wrap: wrap; }
+.port .strip { margin-top: -110px; padding: 0 24px 10px; }
+.port .wide { width: 260px; flex-basis: 260px; height: 146px; }
+.port .row { padding-right: 24px; margin-top: 24px; }
+.port .row h2 { font-size: 30px; }
+.port .cards { padding: 10px 6px 18px 24px; gap: 18px; }
+.port .card { width: 200px; flex: 0 0 200px; }
+.port .card .poster { width: 200px; height: 296px; }
+.port .grid { gap: 26px 16px; }
+.port .grid .card { width: calc((100% - 32px) / 3); flex: 0 0 calc((100% - 32px) / 3); }
+.port .grid .card .poster { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.port .card .t { font-size: 22px; }
+.port .card .m { font-size: 18px; flex-wrap: wrap; }
+.port .pgrid { gap: 24px 12px; }
+.port .ptile { width: calc((100% - 24px) / 3); flex: 0 0 calc((100% - 24px) / 3); }
+.port .det { min-height: 0; }
+.port .det-in { flex-direction: column; align-items: center; gap: 26px; padding: 40px 24px 0; }
+.port .det-in > img { width: 300px; height: 444px; flex: 0 0 auto; }
+.port .det .info { width: 100%; }
+.port .det h1 { font-size: 42px; text-align: center; }
+.port .det .en { text-align: center; }
+.port .det .meta, .port .det .cats { justify-content: center; }
+.port .det p { max-height: none; font-size: 25px; }
+.port .det .acts { flex-wrap: wrap; justify-content: center; }
+.port .btn { font-size: 26px; padding: 14px 28px; }
+.port .eps-wrap { padding: 10px 24px 40px; }
+.port .ep { width: calc((100% - 32px) / 3); }
+.port .staff-head { flex-direction: column; text-align: center; gap: 16px; }
+.port .disc { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.port .disc-t { min-height: 0; padding: 24px 20px; }
+.port .disc-t i { font-size: 54px; } .port .disc-t b { font-size: 30px; }
+.port .sbar { flex-wrap: wrap; gap: 12px; }
+.port .qbox { font-size: 30px; min-height: 70px; flex-basis: 100%; order: -1; }
+.port .kb-row { width: 100%; gap: 5px; }
+.port .key { min-width: 0; flex: 1 1 0; height: 66px; padding: 0; font-size: 28px; }
+.port .key.wide-k { flex: 3 1 0; font-size: 22px; } .port .key.go-k, .port .key.clr-k, .port .key.del-k { flex: 2 1 0; min-width: 0; font-size: 22px; }
+.port .settings h2 { font-size: 30px; }
+.port .settings .hint { font-size: 22px; }
+.port .six-pick { flex-wrap: wrap; justify-content: center; gap: 18px; }
+.port .tmach .tm-year { font-size: 110px; }
+.port .frow { flex-wrap: wrap; }
+.port .frow .chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+
+.port #webKeys { bottom: 140px; }

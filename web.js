@@ -22,22 +22,30 @@
     if (c && saveCode(c)) location.reload(); else if (c) alert('الرمز مو صحيح');
   };
 
-  // ---- حجم الشاشة: التصميم 1920×1080، والآيفون أعرض، فنخلي العرض يتمدد والطول يبقى 1080 ----
-  var vp = document.querySelector('meta[name="viewport"]');
+  // ---- حجم الشاشة: التصميم مال تلفزيون (1920×1080). بالموبايل نختار «شاشة افتراضية» أصغر حتى الكتابات والأزرار تطلع بحجم مناسب للإصبع ----
+  // بالطول: العرض 760 والطول على قد الشاشة. بالعرض: الطول 760 والعرض على قد الشاشة. والتابلت/الحاسبة يبقون 1920.
+  var vp = document.querySelector('meta[name="viewport"]'), phone = Math.min(screen.width, screen.height) < 600 || /[?&]phone\b/.test(location.search), port = false, VW = 1920, VH = 1080;
   function fit() {
-    var w = window.screen && screen.width ? Math.max(screen.width, screen.height) : innerWidth, h = Math.min(screen.width, screen.height);
-    var landscape = innerWidth >= innerHeight, aspect = landscape ? (innerWidth / innerHeight) : (w / h);
-    var vw = Math.max(1920, Math.round(1080 * aspect));
-    if (vp) vp.setAttribute('content', 'width=' + vw + ', user-scalable=no');
-    var H = Math.round(vw / aspect);
-    document.documentElement.style.width = document.body.style.width = vw + 'px';
-    document.documentElement.style.height = document.body.style.height = H + 'px';
-    var vb = document.getElementById('vbox'); if (vb) { vb.style.width = vw + 'px'; vb.style.height = H + 'px'; }
-    document.documentElement.classList.toggle('portrait', !landscape);
+    var landscape = innerWidth >= innerHeight;
+    var aspect = Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight);   // نسبة الشاشة الفعلية (بعد أشرطة Safari)
+    port = phone && !landscape;
+    if (port) { VW = 760; VH = Math.round(760 * aspect); }
+    else if (phone) { VH = 760; VW = Math.round(760 * aspect); }
+    else { VW = Math.max(1920, Math.round(1080 * aspect)); VH = Math.round(VW / aspect); }
+    if (vp) vp.setAttribute('content', 'width=' + VW + ', user-scalable=no');
+    document.documentElement.style.width = document.body.style.width = VW + 'px';
+    document.documentElement.style.height = document.body.style.height = VH + 'px';
+    var R = document.documentElement.classList;
+    R.toggle('port', port); R.toggle('land', phone && !port); R.toggle('phone', phone);
+    var vb = document.getElementById('vbox'), ps = window.__playerSize();
+    if (vb) { vb.style.width = ps.w + 'px'; vb.style.height = ps.h + 'px'; }
+    var pl = document.getElementById('player');
+    if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; }
+    if (pl && !pl.hidden) window.dispatchEvent(new Event('resize-player'));
   }
-  window.addEventListener('resize', function () { setTimeout(fit, 60); });
-  window.addEventListener('orientationchange', function () { setTimeout(fit, 250); });
-
+  // المشغل دائماً بالعرض: إذا الموبايل واقف ندوّره 90° (Safari ما يسمح للموقع يدوّر الموبايل نفسه)
+  window.__playerSize = function () { return port ? { w: VH, h: VW } : { w: VW, h: VH }; };
+  window.__rotated = function () { return port; };
   window.__fireKey = function (k) {
     var e = document.createEvent('Event'); e.initEvent('keydown', true, true);
     try { Object.defineProperty(e, 'keyCode', { get: function () { return k; } }); Object.defineProperty(e, 'which', { get: function () { return k; } }); } catch (x) { e.keyCode = k; }
@@ -45,13 +53,23 @@
   };
   try { if (touch && localStorage.getItem('ptrOsd') == null) localStorage.setItem('ptrOsd', '"always"'); } catch (e) { /* */ }
 
+  window.addEventListener('resize', function () { setTimeout(fit, 60); });
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
   document.addEventListener('DOMContentLoaded', function () {
     fit();
+    // الفيديو داخل الصفحة مو بمشغل الآيفون (حتى تطلع ترجمتنا وأزرارنا)
+    var vid = document.getElementById('video');
+    if (vid) { vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', ''); vid.playsInline = true; }
+    // الآيفون يسمح بتشغيل الفيديو بالكود بس إذا انلمس قبل؛ أول لمسة «تفتح» عنصر الفيديو
+    var primed = false;
+    document.addEventListener('touchend', function () {
+      if (primed || !vid) return; primed = true;
+      try { var hadSrc = vid.getAttribute('src'); if (!hadSrc) { vid.muted = true; var pp = vid.play(); if (pp && pp.catch) pp.catch(function () {}); vid.pause(); vid.muted = false; } } catch (e) { /* */ }
+    }, true);
     if (!localStorage.getItem('tmdbKey')) {
       var k = document.createElement('button'); k.id = 'webKeys'; k.textContent = '🔑 إعداد المفاتيح (مرة وحدة)';
       k.onclick = window.__webSetup; document.body.appendChild(k);
     }
-    var rot = document.createElement('div'); rot.id = 'rotateMsg'; rot.innerHTML = '<b>📱↔</b><span>دوّر الموبايل بالعرض</span>'; document.body.appendChild(rot);
     if (!touch) return;
 
     // زر الرجوع الأحمر
@@ -77,7 +95,10 @@
     var player = pl;
     if (player) {
       var tapT = 0, lastTap = { t: 0, side: '' }, streak = 0, rip = null, ripT = 0, CTRL = 'button, #seekbar, #menu, .pick-in';
-      var sideOf = function (x) { var w = window.innerWidth; return x < w * 0.38 ? 'left' : x > w * 0.62 ? 'right' : 'mid'; };
+      var sideOf = function (x, y) {
+        var r = window.__rotated(), v = r ? y : x, w = r ? window.innerHeight : window.innerWidth;   // مدوّر: يسار الفيديو = فوك الشاشة
+        return v < w * 0.38 ? 'left' : v > w * 0.62 ? 'right' : 'mid';
+      };
       var ripple = function (side, n) {
         if (!rip) { rip = document.createElement('div'); rip.className = 'tap-seek'; player.appendChild(rip); }
         rip.className = 'tap-seek on ' + side; rip.textContent = (side === 'right' ? '⏩ ' : '⏪ ') + (10 * n) + ' ثانية';
@@ -88,7 +109,7 @@
         if (e.target.closest && e.target.closest(CTRL)) return;
         if (e.changedTouches.length !== 1) return;
         e.preventDefault();
-        var t = Date.now(), side = sideOf(e.changedTouches[0].clientX);
+        var t = Date.now(), side = sideOf(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
         var menu = document.getElementById('menu'), nc = document.getElementById('nextCard');
         if ((menu && !menu.hidden) || (nc && !nc.hidden)) { clearTimeout(tapT); window.__fireKey(461); lastTap = { t: 0, side: '' }; return; }
         if (t - lastTap.t < 320 && side === lastTap.side) {
@@ -105,15 +126,24 @@
         }, 300);
       }, { passive: false });
     }
-    // شريط الوقت باللمس
+    // شريط الوقت باللمس (يحسب الاتجاه الصح حتى لو المشغل مدوّر)
     var sb = document.getElementById('seekbar');
     if (sb) {
-      var drag = false, lastX = 0;
-      var fire = function (type, x) { var r = sb.getBoundingClientRect(), ev = document.createEvent('MouseEvents'); ev.initMouseEvent(type, true, true, window, 1, 0, 0, x, r.top + r.height / 2, false, false, false, false, 0, null); sb.dispatchEvent(ev); };
-      var live = function (x) { var r = sb.getBoundingClientRect(), f = Math.max(0, Math.min(1, (x - r.left) / r.width)); var fl = document.getElementById('barFill'), kn = document.getElementById('barKnob'); if (fl) fl.style.width = (f * 100) + '%'; if (kn) kn.style.left = (f * 100) + '%'; };
-      sb.addEventListener('touchstart', function (e) { drag = true; lastX = e.touches[0].clientX; live(lastX); fire('mousemove', lastX); e.preventDefault(); e.stopPropagation(); }, { passive: false });
-      sb.addEventListener('touchmove', function (e) { if (!drag) return; lastX = e.touches[0].clientX; live(lastX); fire('mousemove', lastX); e.preventDefault(); e.stopPropagation(); }, { passive: false });
-      sb.addEventListener('touchend', function (e) { if (!drag) return; drag = false; fire('click', e.changedTouches.length ? e.changedTouches[0].clientX : lastX); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+      var drag = false, lastF = 0;
+      var frac = function (t) {
+        var r = sb.getBoundingClientRect();
+        return Math.max(0, Math.min(1, window.__rotated() ? (t.clientY - r.top) / r.height : (t.clientX - r.left) / r.width));
+      };
+      var live = function (f) { lastF = f; var fl = document.getElementById('barFill'), kn = document.getElementById('barKnob'); if (fl) fl.style.width = (f * 100) + '%'; if (kn) kn.style.left = (f * 100) + '%';
+        var tip = document.getElementById('seektip'), v = document.getElementById('video');
+        if (tip && v && v.duration) { var s2 = Math.floor(f * v.duration), h = Math.floor(s2 / 3600), m2 = Math.floor(s2 % 3600 / 60), x = s2 % 60; tip.hidden = false; tip.style.left = (f * 100) + '%'; tip.textContent = (h ? h + ':' + (m2 < 10 ? '0' : '') : '') + m2 + ':' + (x < 10 ? '0' : '') + x; } };
+      sb.addEventListener('touchstart', function (e) { drag = true; live(frac(e.touches[0])); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+      sb.addEventListener('touchmove', function (e) { if (!drag) return; live(frac(e.touches[0])); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+      sb.addEventListener('touchend', function (e) {
+        if (!drag) return; drag = false; e.preventDefault(); e.stopPropagation();
+        var v = document.getElementById('video'); if (v && v.duration) v.currentTime = lastF * v.duration;
+        var tip = document.getElementById('seektip'); setTimeout(function () { if (tip) tip.hidden = true; }, 900);
+      }, { passive: false });
     }
     // نوافذ الاختيار: ضغطة على الخلفية تسكّرها
     var pk = document.getElementById('pick');

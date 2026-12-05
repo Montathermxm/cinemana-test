@@ -3578,7 +3578,8 @@
   function applyLook() {
     var sz = store('subSize') || '48', bg = store('subBg');
     var el = $('#subs'); el.style.fontSize = sz + 'px'; el.classList.toggle('boxed', !!bg);
-    var fit = store('fit') || 'contain', v = P.v, W = Math.max(1920, document.body.clientWidth || 1920), H = Math.max(1080, document.body.clientHeight || 1080);   // التلفزيون 1920×1080، والتابلت أطول، والآيفون أعرض
+    var ps = window.__playerSize ? window.__playerSize() : null;   // نسخة الويب: المشغل ممكن يكون مدوّر بالموبايل الواقف
+    var fit = store('fit') || 'contain', v = P.v, W = ps ? ps.w : Math.max(1920, document.body.clientWidth || 1920), H = ps ? ps.h : Math.max(1080, document.body.clientHeight || 1080);   // التلفزيون 1920×1080، والتابلت أطول، والآيفون أعرض
     if (!FITS.some(function (x) { return x[0] === fit; })) fit = 'contain';
     var vw = v.videoWidth || 16, vh = v.videoHeight || 9, a = vw / vh, w = W, h = H, tf = '';
     var sc = Math.max(W / vw, H / vh);
@@ -3602,6 +3603,7 @@
   P.el.addEventListener('scroll', resetScroll);
   P.v.addEventListener('loadedmetadata', function () { lastFit = null; applyLook(); });
   window.addEventListener('resize', function () { if (!P.el.hidden) applyLook(); });
+  window.addEventListener('resize-player', function () { if (!P.el.hidden) applyLook(); });   // نسخة الويب: بعد ما يتدوّر الموبايل
   P.v.addEventListener('playing', function () { if ((store('fit') || '') === 'stretch') setDisplayWindow(true); });
   function decodeText(buf) {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
