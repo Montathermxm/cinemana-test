@@ -1296,6 +1296,8 @@
   function renderDetails(nb, isSeries) {
     var me = current, base = cache[nb] || { nb: nb };
     loading();
+    // الويب: نبدي نحضّر الفيديو ويا طلب التفاصيل بنفس الوقت (مو بعده)، فنربح وقت رد السيرفر
+    if (window.__rotated && !(isSeries || base.series)) api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { if (current === me) { warmVideo(r); prewarm(r, resumePos(nb)); } }).catch(function () {});
     // بعض الأعمال العربية الجديدة سيرفر سينمانا يرفض يعطي تفاصيلها (HTTP 400)، فنعرضها من المعلومات اللي عندنا
     api('allVideoInfo/id/' + nb).catch(function (e) {
       if (base && base.title) { base.detailsErr = e.message; return { __cache: true }; }
@@ -1307,7 +1309,7 @@
       Object.keys(base).forEach(function (k) { if ((!it[k] || (Array.isArray(it[k]) && !it[k].length)) && base[k]) it[k] = base[k]; });
       it.raw = raw || {}; it.series = isSeries || it.series; cache[nb] = it;
       clearNew(nb);
-      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { warmVideo(r); prewarm(r, resumePos(nb)); }).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
+      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { if (current === me) { warmVideo(r); prewarm(r, resumePos(nb)); } }).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
       var resume = resumePos(nb);
       var meta = (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + (it.year ? '<span>' + esc(it.year) + '</span>' : '') +
         '<span>' + (it.series ? 'مسلسل' : 'فلم') + '</span>' + (it.raw.duration ? '<span>' + esc(it.raw.duration) + '</span>' : '');
