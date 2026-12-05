@@ -27,7 +27,9 @@
   var vp = document.querySelector('meta[name="viewport"]'), phone = Math.min(screen.width, screen.height) < 600 || /[?&]phone\b/.test(location.search), port = false, VW = 1920, VH = 1080;
   function fit() {
     var landscape = innerWidth >= innerHeight;
-    var aspect = Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight);   // نسبة الشاشة الفعلية (بعد أشرطة Safari)
+    var aspect = Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight);
+    // من الشاشة الرئيسية: الآيفون يعطي طول ناقص (بدون منطقة الساعة) → ناخذ أبعاد الشاشة الحقيقية
+    if (window.navigator.standalone && screen.width && screen.height) aspect = Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height);   // نسبة الشاشة الفعلية (بعد أشرطة Safari)
     port = phone && !landscape;
     if (port) { VW = 760; VH = Math.round(760 * aspect); }
     else if (phone) { VH = 760; VW = Math.round(760 * aspect); }

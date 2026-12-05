@@ -121,3 +121,8 @@ html.web, .web body { overflow: hidden; }
 .web-app.port #view { bottom: calc(118px + env(safe-area-inset-bottom)); }
 .web-app.land #view { left: env(safe-area-inset-left); }
 .web-app.land #touchBack, .web-app.port #touchBack { margin-top: env(safe-area-inset-top); margin-left: env(safe-area-inset-left); }
+
+/* المشغل يغطي كل الشاشة حتى لو الحساب نقص شوية */
+.web-app #player { min-width: 100%; min-height: 100%; }
+.web-app.port #player { min-width: 0; min-height: 0; }
+html.web-app { background: #000; }
