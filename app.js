@@ -3636,8 +3636,6 @@
       lastFit = fit;
     }
   }
-  // نسخة الويب: تقرأ/تغيّر حجم الصورة (افتراضي الموبايل، وقرصة الإصبعين)
-  window.__fit = function (f) { if (f === undefined) return store('fit'); store('fit', f); if (!P.el.hidden) applyLook(); };
   function resetScroll() { var b = $('#vbox'); b.scrollLeft = 0; b.scrollTop = 0; P.el.scrollLeft = 0; P.el.scrollTop = 0; }
   $('#vbox').addEventListener('scroll', resetScroll);
   P.el.addEventListener('scroll', resetScroll);
