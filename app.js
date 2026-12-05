@@ -347,10 +347,10 @@
     while (view.firstChild) frag.appendChild(view.firstChild);
     return s;
   }
-  function go(render) { stopPreview(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); current = render; lastContentFocus = null; view._typing = null; render(); }
+  function go(render) { stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); current = render; lastContentFocus = null; view._typing = null; render(); }
   function back() {
     if (!stack.length) return false;
-    stopPreview(); var e = stack.pop(); view._typing = null;
+    stopPreview(); cancelPre(); var e = stack.pop(); view._typing = null;
     if (typeof e === 'function') { current = e; current(); return true; }
     current = e.render; view.innerHTML = ''; view.appendChild(e.frag);
     view._typing = e.typing || null; view._micOff = e.micOff;
@@ -379,7 +379,7 @@
     ramadan: function () { renderRamadan(); }
   };
   function openTab(name) {
-    stopPreview(); clearTimeout(heroT); stack = []; setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
+    stopPreview(); cancelPre(); clearTimeout(heroT); stack = []; setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
     view.scrollTop = 0; current();
   }
 
@@ -1307,7 +1307,7 @@
       Object.keys(base).forEach(function (k) { if ((!it[k] || (Array.isArray(it[k]) && !it[k].length)) && base[k]) it[k] = base[k]; });
       it.raw = raw || {}; it.series = isSeries || it.series; cache[nb] = it;
       clearNew(nb);
-      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(warmVideo).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
+      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { warmVideo(r); prewarm(r, resumePos(nb)); }).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
       var resume = resumePos(nb);
       var meta = (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + (it.year ? '<span>' + esc(it.year) + '</span>' : '') +
         '<span>' + (it.series ? 'مسلسل' : 'فلم') + '</span>' + (it.raw.duration ? '<span>' + esc(it.raw.duration) + '</span>' : '');
@@ -3865,10 +3865,38 @@
     warmed[m[0]] = 1;
     var l = document.createElement('link'); l.rel = 'preconnect'; l.href = m[0]; document.head.appendChild(l);
   }
+  // الويب بس: من تنفتح صفحة الفلم، المشغل نفسه يبدي يحمّل نفس الملف اللي راح يشتغل (وهو مخفي)، فلما تدوس تشغيل يكون جاهز.
+  // سيرفر سينمانا ياخذ 6–9 ثواني بس حتى يرد بأول معلومات الفلم. ينلغي إذا طلعت من الصفحة.
+  function prewarm(r, t) {
+    if (!window.__rotated || !P.el.hidden) return;
+    var files = asList(r).filter(function (f) { return f && f.videoUrl; });
+    if (!files.length) return;
+    files.sort(function (a, b) { return resNum(b) - resNum(a); });
+    var pref = startQuality(), f = files.filter(function (x) { return resNum(x) <= pref; })[0] || files[files.length - 1];
+    var url = host(f.videoUrl, tld());
+    if (P.pre && P.pre.url === url) return;
+    P.v.preload = 'auto'; P.v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); P.v.load();
+    P.pre = { url: url };
+  }
+  function cancelPre() {
+    if (!P.pre || !P.el.hidden) return;
+    P.pre = null;
+    try { P.v.removeAttribute('src'); P.v.load(); } catch (e) { /* */ }
+  }
   function load(url, t, keepTried) {
     var v = P.v;
     if (!keepTried) P.tried = {};
     url = host(url, P.dom || tld());
+    var pre = P.pre; P.pre = null;
+    if (pre && pre.url === url && !keepTried && v.getAttribute('src')) {   // جاهز من صفحة الفلم: لا نعيد التحميل
+      P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); armStall();
+      var go2 = function () {
+        if (t > 5 && Math.abs((v.currentTime || 0) - t) > 3 && (!v.duration || t < v.duration - 10)) v.currentTime = t;
+        v.play();
+      };
+      if (v.readyState >= 1) go2(); else v.addEventListener('loadedmetadata', function h() { v.removeEventListener('loadedmetadata', h); go2(); });
+      return;
+    }
     P.cur = url; P.tried[url] = 1; P.loadAt = Date.now();
     v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); v.load();
     var once = function () {
@@ -3899,6 +3927,7 @@
     if (lastFit === 'tvzoom') setTvAspect('16x9');
     lastFit = null;
     clearTimeout(stallT);
+    P.pre = null;
     P.v.pause(); P.v.removeAttribute('src'); P.v.load();
     P.el.hidden = true; P.el.classList.remove('osd');
     // صفحة التفاصيل نعيد رسمها (حتى يتحدث «إكمال»)، وباقي الصفحات نرجع لنفس المكان بدل ما تنرسم من الأول
