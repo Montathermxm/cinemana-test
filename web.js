@@ -60,7 +60,7 @@
     if (!port) return { w: VW, h: VH };
     var pl = document.getElementById('player'), r = pl && !pl.hidden && pl.getBoundingClientRect();
     if (r && r.width > 50 && r.height > 50) return { w: Math.round(r.height), h: Math.round(r.width) };   // نقيس المشغل المدوّر نفسه
-    return { w: VH - INS, h: VW };
+    return { w: VH, h: VW };
   };
   window.__rotated = function () { return port; };
   window.__fireKey = function (k) {

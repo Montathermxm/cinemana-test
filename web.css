@@ -25,8 +25,13 @@ html.web, .web body { overflow: hidden; }
 #webKeys { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 35; font: 700 30px system-ui; padding: 22px 40px; border-radius: 18px; border: 0; background: #ffcc55; color: #2a1405; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
 
 /* ===== المشغل مدوّر بالموبايل الواقف (يطلع دائماً بالعرض) ===== */
-.port #player { left: 0; top: var(--ins, 0px); right: auto; bottom: auto; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%);
-  height: 100vw; width: calc(100vh - var(--ins, 0px)); width: calc(100dvh - var(--ins, 0px)); }
+.port #player { left: 0; top: 0; right: auto; bottom: auto; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%);
+  height: 100vw; width: 100vh; width: 100dvh; }
+/* المشغل يملي الشاشة كلها حتى تحت الساعة، بس الأزرار والترجمة تبعد عن منطقة الساعة (يسار المشغل المدوّر = فوك الشاشة) */
+html.port #osd { padding-left: calc(40px + var(--ins, 0px)); }
+html.port #playerBack { left: calc(40px + var(--ins, 0px)); }
+html.port #subs { left: calc(40px + var(--ins, 0px)); }
+.port #menu, .port #nextCard { margin-left: var(--ins, 0px); }
 .port #vbox, .land #vbox { width: 100%; height: 100%; }
 
 /* ===== الموبايل (العرض والطول): أحجام للإصبع ===== */
