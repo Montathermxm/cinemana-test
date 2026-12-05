@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.0';
+  var VERSION = '2.5.2';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -305,19 +305,36 @@
     var last = g.lastElementChild;
     return last && Math.abs(last.getBoundingClientRect().top - el.getBoundingClientRect().top) < 10;
   }
+  // نسخة أسرع من focusables() للأسهم: نقرا مكان كل عنصر مرة وحدة بس (قبل جان مرتين لكل كارت بكل ضغطة)
+  var rects = [], sideF = [];
+  function moveList() {
+    var L = layer(), pl = $('#player'), all = $$('.f, input', L), out = [];
+    rects = []; sideF = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.hidden || el.disabled) continue;
+      if (L === document.body && pl.contains(el)) continue;
+      var r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0) || r.bottom < -2000 || r.top > 3200 || el.offsetParent === null) continue;
+      out.push(el); rects.push(r); sideF.push(side.contains(el));
+    }
+    return out;
+  }
   function move(dir) {
-    var cur = document.activeElement, list = focusables();
+    var cur = document.activeElement, list = moveList();
     if (!cur || list.indexOf(cur) < 0) { focus(firstContent() || list[0]); return; }
     var inSide = side.contains(cur);
     if (dir === 'left' && inSide) { focus(lastContentFocus && document.body.contains(lastContentFocus) ? lastContentFocus : firstContent()); return; }
     var a = cur.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     var best = null, bestScore = Infinity;
-    list.forEach(function (el) {
+    list.forEach(function (el, i) {
       if (el === cur) return;
-      var elSide = side.contains(el);
+      var elSide = sideF[i];
       if (inSide && !elSide) return;                    // up/down stays in sidebar
       if (!inSide && elSide && dir !== 'right') return;  // only RIGHT enters sidebar
-      var b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      var b = rects[i];
+      if (!elSide && (b.bottom < a.top - 1400 || b.top > a.bottom + 1400)) return;   // أبعد من شاشة ونص: ما يفيد (أسرع بالشبكات الطويلة)
+      var bx = b.left + b.width / 2, by = b.top + b.height / 2;
       var dx = bx - ax, dy = by - ay, main, cross;
       if (dir === 'left') { if (b.right > a.left + 1 && dx >= -1) return; main = -dx; cross = Math.abs(dy); }
       else if (dir === 'right') { if (b.left < a.right - 1 && dx <= 1) return; main = dx; cross = Math.abs(dy); }
@@ -4392,6 +4409,7 @@
     var dy = e.deltaY || 0, dx = e.deltaX || 0;
     if (!P.el.hidden) { if (!$('#menu').hidden) { var mm = $('.m-eps', $('#menu')); if (mm) mm.scrollTop += dy; } return; }
     var pk = $('#pick'); if (!pk.hidden) { var pl = $('.pick-list', pk); if (pl) pl.scrollTop += dy; e.preventDefault(); return; }
+    var mn = e.target.closest && e.target.closest('#side'); if (mn) { $('#menu-nav').scrollTop += dy; e.preventDefault(); return; }   // العجلة فوق القائمة الجانبية تمررها هي
     var row = e.target.closest && e.target.closest('.cards, .frow .chips, .m-seasons');
     if (row && Math.abs(dx) > Math.abs(dy)) { row.scrollLeft += dx; e.preventDefault(); return; }
     if (row && e.shiftKey) { row.scrollLeft -= dy; e.preventDefault(); return; }
@@ -4400,6 +4418,20 @@
     if (g && g._more && view.scrollTop + view.clientHeight > view.scrollHeight - 400) g._more();
     e.preventDefault();
   }, { passive: false });
+  // مؤشر الماجك ريموت على طرف القائمة الجانبية (فوگ أو جوه): تتمرر وحدها، وتوگف من يطلع المؤشر من الطرف
+  (function () {
+    var nav = $('#menu-nav'), sp = 0, tm = 0;
+    if (!nav) return;
+    var tick = function () { if (!sp) { tm = 0; return; } nav.scrollTop += sp; tm = setTimeout(tick, 30); };
+    var setSp = function (v) { sp = v; if (sp && !tm) tick(); };
+    $('#side').addEventListener('mousemove', function (e) {
+      var r = nav.getBoundingClientRect(), edge = 110;
+      if (nav.scrollHeight <= nav.clientHeight + 2) return setSp(0);
+      setSp(e.clientY > r.bottom - edge ? 14 : e.clientY < r.top + edge && nav.scrollTop > 0 ? -14 : 0);
+    });
+    $('#side').addEventListener('mouseleave', function () { setSp(0); });
+    document.addEventListener('keydown', function () { setSp(0); }, true);
+  })();
   document.addEventListener('mouseover', function (e) {
     var t = e.target.closest && e.target.closest('.f');
     if (t && document.activeElement !== t) t.focus();
