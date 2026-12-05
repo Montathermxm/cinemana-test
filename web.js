@@ -97,8 +97,9 @@
       var k = document.createElement('button'); k.id = 'webKeys'; k.textContent = '🔑 إعداد المفاتيح (مرة وحدة)';
       k.onclick = window.__webSetup; document.body.appendChild(k);
     }
-    // الموبايل: الجودة الافتراضية 480 (أسرع بداية على نت الموبايل، والفرق ما يبين بشاشة صغيرة). تتغيّر من الإعدادات
-    try { if (phone && localStorage.getItem('quality') == null) localStorage.setItem('quality', '480'); } catch (e) { /* */ }
+    // كنا نخلي 480 افتراضي بالموبايل، بس فحص الآيفون بيّن إن ملفات 360/480 القفز بيها (الإكمال من النص) ما يوصل، و720 يقفز بثانية، والبداية نفس الوقت بكل الجودات.
+    // فنرجّع اللي انضبط تلقائياً لـ 720 (مرة وحدة)، واللي يختاره المستخدم بعدين يبقى
+    try { if (!localStorage.getItem('q480fix')) { if (localStorage.getItem('quality') === '480') localStorage.removeItem('quality'); localStorage.setItem('q480fix', '1'); } } catch (e) { /* */ }
     if (!touch) return;
 
     // زر الرجوع الأحمر
