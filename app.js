@@ -3472,7 +3472,7 @@
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
       '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + '</div><pre id="diag"></pre>' +
-      '<p class="hint">سينمانا TV — إصدار ' + VERSION + '</p></div>';
+      '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
         var g = b.getAttribute('data-g'), v = b.getAttribute('data-v');
