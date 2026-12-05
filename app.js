@@ -3544,7 +3544,8 @@
         (o.ms ? ' ' + (o.ms / 1000).toFixed(1) + 'ث' : '') + (o.code ? ' code=' + o.code : '') + (o.to ? ' ← ' + o.to : '') +
         '  ' + (o.q || '') + (o.dom ? ' .' + o.dom : '') + (o.at ? ' @' + fmtTime(o.at) : '') + '  ' + (o.title || ''));
     });
-    var sum = ['الجهاز: ' + deviceName() + ' — ' + VERSION, 'العدد: ' + Object.keys(cnt).map(function (k) { return k + ' ' + cnt[k]; }).join('، ')];
+    var ss = store('srvStat') || {};
+    var sum = ['الجهاز: ' + deviceName() + ' — ' + VERSION, 'سيرفر الفيديو الجاي: .' + vidTld() + '  (قياسات .com ' + (ss.com || []).length + '، .cc ' + (ss.cc || []).length + ')', 'العدد: ' + Object.keys(cnt).map(function (k) { return k + ' ' + cnt[k]; }).join('، ')];
     Object.keys(st).forEach(function (k) { var a = st[k]; sum.push('معدل البداية ' + k + ': ' + (a.reduce(function (x, y) { return x + y; }, 0) / a.length / 1000).toFixed(1) + 'ث (' + a.length + ')'); });
     var txt = sum.join('\n') + '\n\n' + (lines.length ? lines.join('\n') : 'السجل فارغ. شغّل كم فلم وارجع هنا.');
     view.innerHTML = '<div class="page"><div class="page-title">سجل التشغيل</div><div class="chips">' +
@@ -3870,7 +3871,7 @@
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
     var playTok = P.tok = (P.tok || 0) + 1;
-    P.started = false; P.fastTried = 0; P.playAt = Date.now();
+    P.started = false; P.fastTried = 0; P.playAt = Date.now(); P.switched = false;
     // الفيديو يبدي أول ما توصل الملفات، والترجمة تنربط من توصل (قبل جان ينتظرها)
     subsP.then(function (subs) {
       if (P.tok !== playTok) return;
@@ -3914,7 +3915,7 @@
     if (!files.length) return;
     files.sort(function (a, b) { return resNum(b) - resNum(a); });
     var pref = startQuality(), f = files.filter(function (x) { return resNum(x) <= pref; })[0] || files[files.length - 1];
-    var url = host(f.videoUrl, tld());
+    var url = host(f.videoUrl, vidTld());
     if (P.pre && P.pre.url === url) return;
     P.v.preload = 'auto'; P.v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); P.v.load();
     P.pre = { url: url };
@@ -3927,7 +3928,7 @@
   function load(url, t, keepTried) {
     var v = P.v;
     if (!keepTried) P.tried = {};
-    url = host(url, P.dom || tld());
+    url = host(url, P.dom || vidTld());
     var pre = P.pre; P.pre = null;
     if (pre && pre.url === url && !keepTried && v.getAttribute('src')) {   // جاهز من صفحة الفلم: لا نعيد التحميل
       P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); P.waitAt = 0; armStall();
@@ -4164,6 +4165,26 @@
     if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
   });
   var stallT = 0;
+  // السيرفر الأذكى للفيديو: نحفظ وقت البداية لكل سيرفر (آخر 8)، ونبدي بالأسرع (إذا أسرع بـ 15% أو أكثر).
+  // لحد ما يصير عدنا 3 قياسات للثاني، نجربه مرة كل 4 تشغيلات. إذا المستخدم ثبّت سيرفر من الإعدادات، نحترمه
+  function vidTld() {
+    if (mode() !== 'auto') return mode();
+    var st = store('srvStat') || {}, a = st.com || [], b = st.cc || [], cur = tld();
+    var med = function (x) { var y = x.slice().sort(function (p, q) { return p - q; }); return y[Math.floor(y.length / 2)]; };
+    if (a.length < 3 || b.length < 3) {
+      var need = a.length < 3 && cur !== 'com' ? 'com' : b.length < 3 && cur !== 'cc' ? 'cc' : null;
+      return need && (st.n || 0) % 4 === 3 ? need : cur;
+    }
+    var ma = med(a), mb = med(b);
+    return ma < mb * 0.85 ? 'com' : mb < ma * 0.85 ? 'cc' : cur;
+  }
+  function srvAdd(dom, ms) {
+    if (dom !== 'com' && dom !== 'cc') return;
+    var st = store('srvStat') || {};
+    st[dom] = [ms].concat(st[dom] || []).slice(0, 8); st.n = (st.n || 0) + 1;
+    store('srvStat', st);
+  }
+  function curDom() { var m = String(P.cur || '').match(/\.shabakaty\.(com|cc)/i); return m ? m[1].toLowerCase() : ''; }
   function plog(ev, extra) {
     try {
       var l = store('plog') || [], m = String(P.cur || '').match(/\.shabakaty\.(com|cc)/i);
@@ -4181,7 +4202,7 @@
   P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; if (P.started && !P.waitAt && Date.now() - (P.seekAt || 0) > 4000) P.waitAt = Date.now(); armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
   P.v.addEventListener('progress', function () { if (!P.started && !P.el.hidden && P.v.src) armStall(); });   // قبل ما يبدي: ما نبدّل السيرفر إذا البيانات دا توصل (بطيء بس شغّال)
-  P.v.addEventListener('playing', function () { if (!P.started && P.playAt) plog('بداية', { ms: Date.now() - P.playAt }); if (P.waitAt) { plog('تقطيع', { ms: Date.now() - P.waitAt }); P.waitAt = 0; } P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
+  P.v.addEventListener('playing', function () { if (!P.started && P.playAt) { plog('بداية', { ms: Date.now() - P.playAt }); if (!P.switched) srvAdd(curDom(), Date.now() - P.playAt); } if (P.waitAt) { plog('تقطيع', { ms: Date.now() - P.waitAt }); P.waitAt = 0; } P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
   P.v.addEventListener('pause', function () { clearTimeout(stallT); $('#btnPlay').textContent = '▶ تشغيل'; if (!P.el.hidden) showOSD(); });
   P.v.addEventListener('ended', function () { store('pos:' + (P.item && P.item.nb), 1); hideNextCard(); if (P.next) playNext(); else closePlayer(); });
 
@@ -4213,7 +4234,7 @@
       var o = otherTld(m[1].toLowerCase()), alt = host(P.q.videoUrl, o);
       if (!P.tried[alt]) {
         toast(why === 'stall' ? 'الفيديو واكف، جاي أجرب سيرفر .' + o : 'مشكلة بالتشغيل، جاي أجرب سيرفر .' + o);
-        plog(why === 'stall' ? 'واكف' : 'تبديل', { to: '.' + o }); P.dom = o; if (mode() === 'auto') store('tld', o);
+        plog(why === 'stall' ? 'واكف' : 'تبديل', { to: '.' + o }); if (!P.started && !P.switched) srvAdd(m[1].toLowerCase(), 20000); P.switched = true; P.dom = o; if (mode() === 'auto') store('tld', o);
         load(P.q.videoUrl, t, true); return;
       }
     }
