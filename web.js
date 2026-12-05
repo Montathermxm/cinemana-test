@@ -6,8 +6,14 @@
 
   // ---- المفاتيح: من رابط الإعداد (#k=…) أو من رمز يلصقه المستخدم، وتنحفظ بالجهاز ----
   function saveCode(code) {
+    var raw = String(code).trim();
+    // رابط الوسيط مباشرة (https://….workers.dev) → ينحفظ كوسيط ترجمة
+    var u = raw.match(/https:\/\/[A-Za-z0-9.-]+\.workers\.dev/);
+    if (u) { localStorage.setItem('osProxy', JSON.stringify(u[0])); return true; }
     try {
-      var o = JSON.parse(decodeURIComponent(escape(atob(String(code).trim()))));
+      // نشيل أي حرف غريب يجي ويا النسخ واللصق (مسافات، أسطر، علامات)
+      var b = raw.replace(/[^A-Za-z0-9+\/=_-]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      var o = JSON.parse(decodeURIComponent(escape(atob(b))));
       if (o.t) localStorage.setItem('tmdbKey', JSON.stringify(o.t));
       if (o.o) localStorage.setItem('osKey', JSON.stringify(o.o));
       if (o.p) localStorage.setItem('osProxy', JSON.stringify(o.p));   // وسيط الترجمة (رابط Worker)
