@@ -32,7 +32,7 @@
     if (port) { VW = 760; VH = Math.round(760 * aspect); }
     else if (phone) { VH = 760; VW = Math.round(760 * aspect); }
     else { VW = Math.max(1920, Math.round(1080 * aspect)); VH = Math.round(VW / aspect); }
-    if (vp) vp.setAttribute('content', 'width=' + VW + ', user-scalable=no');
+    if (vp) vp.setAttribute('content', 'width=' + VW + ', user-scalable=no, viewport-fit=cover');
     document.documentElement.style.width = document.body.style.width = VW + 'px';
     document.documentElement.style.height = document.body.style.height = VH + 'px';
     var R = document.documentElement.classList;
@@ -79,9 +79,22 @@
     bk.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); window.__fireKey(461); });
     document.body.appendChild(bk);
     var pl = document.getElementById('player');
-    var sync = function () { bk.hidden = pl && !pl.hidden; };
+    var sync = function () { var inP = pl && !pl.hidden; bk.hidden = inP; var wk = document.getElementById('webKeys'); if (wk) wk.style.display = inP ? 'none' : ''; };
     if (pl) new MutationObserver(sync).observe(pl, { attributes: true, attributeFilter: ['hidden'] });
     sync();
+
+    // زر رجوع داخل المشغل (يتدوّر وياه ويطلع ويا الشريط): يسكّر القائمة إذا مفتوحة، وإلا يطلع من الفيديو
+    var pb = document.createElement('button');
+    pb.id = 'playerBack'; pb.setAttribute('aria-label', 'رجوع');
+    pb.innerHTML = bk.innerHTML;
+    var pbGo = function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var m = document.getElementById('menu'), nc = document.getElementById('nextCard');
+      if ((m && !m.hidden) || (nc && !nc.hidden)) window.__fireKey(461); else if (window.__closePlayer) window.__closePlayer();
+    };
+    pb.addEventListener('touchend', pbGo, { passive: false });
+    pb.addEventListener('click', pbGo);
+    if (pl) pl.appendChild(pb);
 
     // خانة البحث: كيبورد الآيفون
     document.addEventListener('click', function (e) {

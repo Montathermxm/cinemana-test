@@ -3824,6 +3824,7 @@
   }
   function backMode() { var m = store('backMode'); return m || (store('backConfirm') ? 'confirm' : 'direct'); }
   function osdSecs() { return +(store('osdSecs') || 5); }
+  window.__closePlayer = function () { if (!P.el.hidden) closePlayer(); };   // زر الرجوع باللمس (الويب/الأندرويد)
   function closePlayer() {
     savePos(); hideNextCard(); stopCanvas();
     if (lastFit === 'tvzoom') setTvAspect('16x9');
