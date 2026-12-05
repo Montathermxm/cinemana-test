@@ -25,28 +25,32 @@
   // ---- حجم الشاشة: التصميم مال تلفزيون (1920×1080). بالموبايل نختار «شاشة افتراضية» أصغر حتى الكتابات والأزرار تطلع بحجم مناسب للإصبع ----
   // بالطول: العرض 760 والطول على قد الشاشة. بالعرض: الطول 760 والعرض على قد الشاشة. والتابلت/الحاسبة يبقون 1920.
   var vp = document.querySelector('meta[name="viewport"]'), phone = Math.min(screen.width, screen.height) < 600 || /[?&]phone\b/.test(location.search), port = false, VW = 1920, VH = 1080;
+  var tab = touch && !phone, INS = 0;   // tab = آيباد/تابلت
   function fit() {
     var landscape = innerWidth >= innerHeight;
     var aspect = Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight);
     // من الشاشة الرئيسية: الآيفون يعطي طول ناقص (بدون منطقة الساعة) → ناخذ أبعاد الشاشة الحقيقية
-    if (window.navigator.standalone && screen.width && screen.height) aspect = Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height);   // نسبة الشاشة الفعلية (بعد أشرطة Safari)
-    port = phone && !landscape;
-    if (port) { VW = 760; VH = Math.round(760 * aspect); }
+    if (window.navigator.standalone && screen.width && screen.height) aspect = Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height);
+    port = (phone || tab) && !landscape;
+    if (port) { VW = phone ? 760 : 1280; VH = Math.round(VW * aspect); }   // الآيباد واقف: أعرض شوية حتى تطلع أعمدة أكثر
     else if (phone) { VH = 760; VW = Math.round(760 * aspect); }
     else { VW = Math.max(1920, Math.round(1080 * aspect)); VH = Math.round(VW / aspect); }
+    // من الشاشة الرئيسية: شريط الساعة/البطارية فوك المحتوى → المشغل المدوّر ينزل تحته حتى ما ينكص ولا يختفي زر الرجوع
+    var sw = Math.min(screen.width, screen.height) || 390, sh = Math.max(screen.width, screen.height) || 844;
+    INS = (standalone && port) ? Math.round((phone ? (sh >= 812 ? 50 : 22) : 26) * VW / sw) : 0;
     if (vp) vp.setAttribute('content', 'width=' + VW + ', user-scalable=no, viewport-fit=cover');
     document.documentElement.style.width = document.body.style.width = VW + 'px';
     document.documentElement.style.height = document.body.style.height = VH + 'px';
     var R = document.documentElement.classList;
-    R.toggle('port', port); R.toggle('land', phone && !port); R.toggle('phone', phone);
+    R.toggle('port', port); R.toggle('land', phone && !port); R.toggle('phone', phone); R.toggle('tab', tab);
     var vb = document.getElementById('vbox'), ps = window.__playerSize();
     if (vb) { vb.style.width = ps.w + 'px'; vb.style.height = ps.h + 'px'; }
     var pl = document.getElementById('player');
-    if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; }
+    if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; pl.style.top = port ? INS + 'px' : ''; }
     if (pl && !pl.hidden) window.dispatchEvent(new Event('resize-player'));
   }
   // المشغل دائماً بالعرض: إذا الموبايل واقف ندوّره 90° (Safari ما يسمح للموقع يدوّر الموبايل نفسه)
-  window.__playerSize = function () { return port ? { w: VH, h: VW } : { w: VW, h: VH }; };
+  window.__playerSize = function () { return port ? { w: VH - INS, h: VW } : { w: VW, h: VH }; };
   window.__rotated = function () { return port; };
   window.__fireKey = function (k) {
     var e = document.createEvent('Event'); e.initEvent('keydown', true, true);
