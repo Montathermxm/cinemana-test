@@ -44,6 +44,10 @@
     var R = document.documentElement.classList;
     R.toggle('port', port); R.toggle('land', phone && !port); R.toggle('phone', phone); R.toggle('tab', tab);
     document.documentElement.style.setProperty('--ins', INS + 'px');
+    // مناطق الساعة/النوتش/شريط الهوم: Safari يرجّع env(safe-area-inset-*) بنقاط الشاشة الحقيقية، والصفحة مكبّرة/مصغّرة (العرض الافتراضي VW)
+    // فنحوّلها لبكسلات الصفحة ونحطها بمتغيرات CSS (--sat/--sab/--sal/--sar) بدل env() المباشر اللي يطلع أصغر من اللازم
+    var SA = safeArea(), k = VW / ((landscape ? sh : sw) || VW);
+    ['t', 'b', 'l', 'r'].forEach(function (s) { document.documentElement.style.setProperty('--sa' + s, Math.round(SA[s] * k) + 'px'); });
     var vb = document.getElementById('vbox'), pl = document.getElementById('player');
     if (port) {   // مدوّر: الحجم من CSS (الشاشة الظاهرة فعلاً) مو من الحساب
       if (pl) { pl.style.width = pl.style.height = pl.style.top = ''; }
@@ -54,6 +58,12 @@
       if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; pl.style.top = ''; }
     }
     if (pl && !pl.hidden) window.dispatchEvent(new Event('resize-player'));
+  }
+  var saProbe = null;
+  function safeArea() {
+    if (!saProbe) { saProbe = document.createElement('div'); saProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(saProbe); }
+    var cs = getComputedStyle(saProbe);
+    return { t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0 };
   }
   // المشغل دائماً بالعرض: إذا الموبايل واقف ندوّره 90° (Safari ما يسمح للموقع يدوّر الموبايل نفسه)
   window.__playerSize = function () {
@@ -87,6 +97,8 @@
       var k = document.createElement('button'); k.id = 'webKeys'; k.textContent = '🔑 إعداد المفاتيح (مرة وحدة)';
       k.onclick = window.__webSetup; document.body.appendChild(k);
     }
+    // الموبايل: الفيديو يملي الشاشة افتراضياً (شاشة الآيفون أعرض من الأفلام، فـ«عادي» يخلي سواد بالجوانب). يرجع من «حجم الصورة» أو بقرصة
+    try { if (phone && window.__fit && window.__fit() == null) window.__fit('cover'); } catch (e) { /* */ }
     if (!touch) return;
 
     // زر الرجوع الأحمر
@@ -135,7 +147,24 @@
         clearTimeout(ripT); ripT = setTimeout(function () { rip.className = 'tap-seek'; streak = 0; }, 700);
       };
       var act = function (a) { var b = player.querySelector('[data-act="' + a + '"]'); if (b) b.click(); };
+      // قرصة بإصبعين: تبعيد = ملء الشاشة، تقريب = الصورة كاملة (مثل مشغل الآيفون)
+      var pinch0 = 0, pinchDone = false;
+      var dist = function (t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+      player.addEventListener('touchstart', function (e) { if (e.touches.length === 2) { pinch0 = dist(e.touches); pinchDone = false; } }, { passive: true });
+      player.addEventListener('touchmove', function (e) {
+        if (e.touches.length !== 2 || !pinch0 || pinchDone || !window.__fit) return;
+        e.preventDefault();
+        var r = dist(e.touches) / pinch0;
+        if (r > 1.25 || r < 0.8) {
+          pinchDone = true; var f = r > 1 ? 'cover' : 'contain';
+          if ((window.__fit() || 'contain') !== f) window.__fit(f);
+          if (!rip) { rip = document.createElement('div'); rip.className = 'tap-seek'; player.appendChild(rip); }
+          rip.className = 'tap-seek on mid'; rip.textContent = f === 'cover' ? 'ملء الشاشة' : 'الصورة كاملة';
+          clearTimeout(ripT); ripT = setTimeout(function () { rip.className = 'tap-seek'; }, 900);
+        }
+      }, { passive: false });
       player.addEventListener('touchend', function (e) {
+        if (pinch0) { if (e.touches.length === 0) { pinch0 = 0; lastTap = { t: 0, side: '' }; } return; }
         if (e.target.closest && e.target.closest(CTRL)) return;
         if (e.changedTouches.length !== 1) return;
         e.preventDefault();
