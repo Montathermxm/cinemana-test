@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.4.9';
+  var VERSION = '2.5.0';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3471,7 +3471,7 @@
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
-      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + '</div><pre id="diag"></pre>' +
+      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + '</div><pre id="diag"></pre>' +
       '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
@@ -3498,7 +3498,7 @@
         else if (g === 'rm') { store('ramadanMode', v); var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = !ramadanNow(); }
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
-        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else runDiag(); return; }
+        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else runDiag(); return; }
         else if (g === 'c') {
           var pre = 'P' + curProfile() + '|';
           Object.keys(localStorage).forEach(function (k) {
@@ -3530,6 +3530,29 @@
       });
     });
     seq.then(function () { out.textContent += 'خلص الفحص'; focus($('[data-v="diag"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
+  }
+  // سجل التشغيل: كل بداية وتقطيع وخطأ وتبديل سيرفر/جودة ينحفظ بالجهاز (آخر 60)، حتى نعرف المشكلة بدون صور
+  function deviceName() { return window.AndroidBridge ? 'أندرويد' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'آيفون/آيباد' : window.__rotated ? 'متصفح' : 'تلفزيون LG'; }
+  function renderPlayLog() {
+    var l = store('plog') || [], two = function (n) { return (n < 10 ? '0' : '') + n; };
+    var lines = [], st = {}, cnt = {};
+    l.forEach(function (o) {
+      var d = new Date(o.t);
+      cnt[o.ev] = (cnt[o.ev] || 0) + 1;
+      if (o.ev === 'بداية' && o.ms) { var k = (o.dom ? '.' + o.dom : '') + ' ' + o.q; st[k] = st[k] || []; st[k].push(o.ms); }
+      lines.push(d.getDate() + '/' + (d.getMonth() + 1) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + '  ' + o.ev +
+        (o.ms ? ' ' + (o.ms / 1000).toFixed(1) + 'ث' : '') + (o.code ? ' code=' + o.code : '') + (o.to ? ' ← ' + o.to : '') +
+        '  ' + (o.q || '') + (o.dom ? ' .' + o.dom : '') + (o.at ? ' @' + fmtTime(o.at) : '') + '  ' + (o.title || ''));
+    });
+    var sum = ['الجهاز: ' + deviceName() + ' — ' + VERSION, 'العدد: ' + Object.keys(cnt).map(function (k) { return k + ' ' + cnt[k]; }).join('، ')];
+    Object.keys(st).forEach(function (k) { var a = st[k]; sum.push('معدل البداية ' + k + ': ' + (a.reduce(function (x, y) { return x + y; }, 0) / a.length / 1000).toFixed(1) + 'ث (' + a.length + ')'); });
+    var txt = sum.join('\n') + '\n\n' + (lines.length ? lines.join('\n') : 'السجل فارغ. شغّل كم فلم وارجع هنا.');
+    view.innerHTML = '<div class="page"><div class="page-title">سجل التشغيل</div><div class="chips">' +
+      (navigator.clipboard ? '<button class="f chip" id="plCopy">📋 نسخ</button>' : '') + '<button class="f chip" id="plClear">🗑 مسح</button></div><pre class="pd" id="plTxt"></pre></div>';
+    $('#plTxt').textContent = txt;
+    if ($('#plCopy')) $('#plCopy').onclick = function () { navigator.clipboard.writeText(txt).then(function () { toast('انسخ، الصقه بالمحادثة', 2500); }, function () { toast('ما گدرت أنسخ، صوّر الشاشة', 3000); }); };
+    $('#plClear').onclick = function () { store('plog', []); renderPlayLog(); };
+    focus(firstContent());
   }
   function renderPlayDiag() {
     var nb = store('lastNb') || '3137252';
@@ -3847,7 +3870,7 @@
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
     var playTok = P.tok = (P.tok || 0) + 1;
-    P.started = false; P.fastTried = 0;
+    P.started = false; P.fastTried = 0; P.playAt = Date.now();
     // الفيديو يبدي أول ما توصل الملفات، والترجمة تنربط من توصل (قبل جان ينتظرها)
     subsP.then(function (subs) {
       if (P.tok !== playTok) return;
@@ -3907,7 +3930,7 @@
     url = host(url, P.dom || tld());
     var pre = P.pre; P.pre = null;
     if (pre && pre.url === url && !keepTried && v.getAttribute('src')) {   // جاهز من صفحة الفلم: لا نعيد التحميل
-      P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); armStall();
+      P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); P.waitAt = 0; armStall();
       var go2 = function () {
         if (t > 5 && Math.abs((v.currentTime || 0) - t) > 3 && (!v.duration || t < v.duration - 10)) v.currentTime = t;
         v.play();
@@ -3915,7 +3938,7 @@
       if (v.readyState >= 1) go2(); else v.addEventListener('loadedmetadata', function h() { v.removeEventListener('loadedmetadata', h); go2(); });
       return;
     }
-    P.cur = url; P.tried[url] = 1; P.loadAt = Date.now();
+    P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); P.waitAt = 0;
     v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); v.load();
     var once = function () {
       v.removeEventListener('loadedmetadata', once);
@@ -4141,16 +4164,24 @@
     if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
   });
   var stallT = 0;
+  function plog(ev, extra) {
+    try {
+      var l = store('plog') || [], m = String(P.cur || '').match(/\.shabakaty\.(com|cc)/i);
+      var o = { t: Date.now(), ev: ev, q: P.q ? resLabel(P.q) : '', dom: m ? m[1].toLowerCase() : '', title: String((P.show && P.show.title) || (P.item && P.item.title) || '').slice(0, 40), at: Math.floor(P.v.currentTime || 0) };
+      for (var k in extra) o[k] = extra[k];
+      l.unshift(o); store('plog', l.slice(0, 60));
+    } catch (e) { /* */ }
+  }
   // أول تشغيل: إذا 8 ثواني ما وصلت ولا بيانات (progress يعيد العداد) نجرب السيرفر الثاني مرة وحدة (قبل جان 20). بعدها 20 ثانية مثل قبل
   function armStall() {
     clearTimeout(stallT);
     var fast = !P.started && !P.fastTried;
     stallT = setTimeout(function () { if (P.el.hidden || !P.v.src) return; if (fast) P.fastTried = 1; recover('stall'); }, fast ? 8000 : 20000);
   }
-  P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; armStall(); netStall(); });
+  P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; if (P.started && !P.waitAt && Date.now() - (P.seekAt || 0) > 4000) P.waitAt = Date.now(); armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
   P.v.addEventListener('progress', function () { if (!P.started && !P.el.hidden && P.v.src) armStall(); });   // قبل ما يبدي: ما نبدّل السيرفر إذا البيانات دا توصل (بطيء بس شغّال)
-  P.v.addEventListener('playing', function () { P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
+  P.v.addEventListener('playing', function () { if (!P.started && P.playAt) plog('بداية', { ms: Date.now() - P.playAt }); if (P.waitAt) { plog('تقطيع', { ms: Date.now() - P.waitAt }); P.waitAt = 0; } P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
   P.v.addEventListener('pause', function () { clearTimeout(stallT); $('#btnPlay').textContent = '▶ تشغيل'; if (!P.el.hidden) showOSD(); });
   P.v.addEventListener('ended', function () { store('pos:' + (P.item && P.item.nb), 1); hideNextCard(); if (P.next) playNext(); else closePlayer(); });
 
@@ -4169,7 +4200,7 @@
     if (P.stalls.length < 3) return;
     var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q); })[0];
     if (!lower) return;
-    P.stalls = []; store('netSlow', { q: resNum(lower), at: now });
+    P.stalls = []; store('netSlow', { q: resNum(lower), at: now }); plog('نت ضعيف', { to: resLabel(lower) });
     toast('📶 النت ضعيف، نزّلت الجودة لـ ' + resLabel(lower) + ' حتى ما يقطّع', 5000);
     var t = v.currentTime; P.q = lower; load(lower.videoUrl, t, true);
   }
@@ -4182,17 +4213,18 @@
       var o = otherTld(m[1].toLowerCase()), alt = host(P.q.videoUrl, o);
       if (!P.tried[alt]) {
         toast(why === 'stall' ? 'الفيديو واكف، جاي أجرب سيرفر .' + o : 'مشكلة بالتشغيل، جاي أجرب سيرفر .' + o);
-        P.dom = o; if (mode() === 'auto') store('tld', o);
+        plog(why === 'stall' ? 'واكف' : 'تبديل', { to: '.' + o }); P.dom = o; if (mode() === 'auto') store('tld', o);
         load(P.q.videoUrl, t, true); return;
       }
     }
     var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q); })[0];
-    if (lower) { toast('جاي أجرب جودة أقل: ' + resLabel(lower)); P.q = lower; P.dom = null; load(lower.videoUrl, t, true); return; }
+    if (lower) { plog(why === 'stall' ? 'واكف' : 'تبديل', { to: resLabel(lower) }); toast('جاي أجرب جودة أقل: ' + resLabel(lower)); P.q = lower; P.dom = null; load(lower.videoUrl, t, true); return; }
     $('#spinner').hidden = true;
     toast('سيرفر الفيديو مال هذا العنوان عطلان حالياً من سينمانا نفسها. جرّب بعدين أو اختار عنوان ثاني', 7000);
   }
   P.v.addEventListener('error', function () {
     var e = P.v.error || {};
+    if (!P.el.hidden) plog('خطأ', { code: e.code });
     store('lastErr', { code: e.code, msg: e.message || '', url: P.cur, q: P.q && (P.q.resolution || resNum(P.q)) });
     recover('error');
   });
