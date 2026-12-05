@@ -39,8 +39,23 @@
         var raw = localStorage.getItem(k); STM[k] = raw;
         return JSON.parse(raw);
       }
-      var j = JSON.stringify(v); localStorage.setItem(k, j); STM[k] = j;
+      var j = JSON.stringify(v);
+      try { localStorage.setItem(k, j); }
+      catch (qe) { if (!freeSpace(k)) throw qe; localStorage.setItem(k, j); }   // التخزين امتلى: نمسح الكاش ونعيد، حتى مكان المشاهدة ما يضيع
+      STM[k] = j;
     } catch (e) { delete STM[k]; return null; }
+  }
+  // كاشات نقدر نرجع نجيبها من النت. نمسحها من الأثقل (ترجمات محفوظة، قوائم TMDB، الصفحات) حتى يرجع مكان للبيانات المهمة
+  var CACHE_KEYS = /^(osc:|tc:|c:|plays|tmCin$|tmMatch$|oscIdx$|actN)/;
+  function freeSpace(keep) {
+    try {
+      var ks = Object.keys(localStorage).filter(function (x) { return x !== keep && CACHE_KEYS.test(x); });
+      if (!ks.length) return false;
+      ks.sort(function (a, b) { return (localStorage.getItem(b) || '').length - (localStorage.getItem(a) || '').length; });
+      var n = 0; ks.slice(0, Math.max(3, Math.ceil(ks.length / 2))).forEach(function (x) { localStorage.removeItem(x); n++; });
+      STM = {}; TMM = null; TMC = null;
+      return n > 0;
+    } catch (e) { return false; }
   }
   (function migrateProfiles() {
     try {
@@ -573,7 +588,7 @@
 
   /* ---------- grids ---------- */
   function gridInto(box, loader, first) {
-    var me = current, page = 0, busy = false, done = false;
+    var me = current, page = 0, busy = false, done = false, had = {}, dupPages = 0;
     box.innerHTML = '<div class="msg grid-wait" style="margin-top:60px">⏳ جاري التحميل…</div>';
     function more() {
       if (busy || done) return;
@@ -581,7 +596,10 @@
       loader(page).then(function (items) {
         // حتى لو طلعنا من الصفحة نكمل نضيف للشبكة (ممكن تكون محفوظة ونرجعلها)
         var rawN = items.length; items = kidsFilter(items);
-        if (!items.length && rawN) { busy = false; page++; more(); return; }
+        // نشيل المكرر: إذا نزلت أعمال جديدة وانت تتصفح، الصفحات تتزحلق ويرجع نفس العمل
+        items = items.filter(function (x) { if (had[x.nb]) return false; had[x.nb] = 1; return true; });
+        if (!items.length && rawN) { busy = false; page++; if (++dupPages > 8) { done = true; return; } more(); return; }
+        dupPages = 0;
         busy = false; page++;
         var w = $('.grid-wait', box); if (w) w.remove();
         if (!items.length) { done = true; if (!box.children.length) box.innerHTML = '<div class="msg" style="margin-top:60px">ماكو نتائج</div>'; return; }
@@ -1430,9 +1448,19 @@
         $$('#eps .ep').forEach(function (b) { b.onclick = function () { playEp(s, +b.getAttribute('data-i')); }; });
         if (focusEp !== undefined) focus($$('#eps .ep')[focusEp] || $('#eps .ep'));
       }
-      var resumeIdx = last && last.s === sel ? last.i : 0;
-      $('#acts').insertAdjacentHTML('afterbegin', '<button class="f btn" id="play">▶ ' + (last ? 'إكمال: الموسم ' + last.s + ' الحلقة ' + ((bySeason[last.s][last.i] || {}).ep || last.i + 1) : 'شاهد الحلقة الأولى') + '</button>');
-      $('#play').onclick = function () { playEp(sel, resumeIdx); };
+      // «إكمال»: آخر حلقة انشافت، وإذا خالصة (pos = 1) الحلقة اللي بعدها. ثابت حتى لو بدّلت الموسم من الأزرار
+      var res = null;
+      if (last && bySeason[last.s]) {
+        res = { s: last.s, i: Math.min(last.i, bySeason[last.s].length - 1) };
+        if (store('pos:' + bySeason[res.s][res.i].nb) === 1) {
+          if (res.i + 1 < bySeason[res.s].length) res.i++;
+          else { var k0 = seasons.indexOf(res.s); if (k0 + 1 < seasons.length) res = { s: seasons[k0 + 1], i: 0 }; }
+        }
+      }
+      var resEp = res ? bySeason[res.s][res.i] : null;
+      if (res) sel = res.s;
+      $('#acts').insertAdjacentHTML('afterbegin', '<button class="f btn" id="play">▶ ' + (res ? 'إكمال: الموسم ' + res.s + ' الحلقة ' + esc(resEp.ep || res.i + 1) : 'شاهد الحلقة الأولى') + '</button>');
+      $('#play').onclick = function () { if (res) playEp(res.s, res.i); else playEp(seasons[0], 0); };
       $('#acts').insertAdjacentHTML('beforeend', '<button class="f btn alt" id="quoteBtn">🔍 وين كال هالجملة؟</button>');
       $('#quoteBtn').onclick = function () { openQuote(show, { seasons: seasons, bySeason: bySeason, sel: function () { return sel; }, playEp: playEp }); };
       drawSeason(sel);
@@ -1519,7 +1547,15 @@
     draw(); kb(); focus($('#nkb .key'));
   }
   // محتوى الأطفال: بس الرسوم المتحركة والعائلي
-  function kidsOk(it) { return (it.cats || []).some(function (c) { return /رسوم|انمي|عائل|Animation|Family|Kids/i.test(c); }); }
+  // لازم يكون كرتون/عائلي، وما بيه تصنيف للكبار (الانمي بروحه مو مضمون للأطفال)
+  var KIDS_BAD = /رعب|جريم|إثار|اثار|حرب|عنف|دموي|بالغ|Horror|Crime|Thriller|War|Adult|Ecchi|Seinen/i;
+  function kidsOk(it) {
+    var c = (it.cats || []).concat(((it.raw && it.raw.categories) || []).map(function (x) { return x.ar_title || x.en_title || ''; }));
+    var tr = tmRec(it), g = (tr && tr.g) || [];
+    if (g.some(function (x) { return x === 27 || x === 80 || x === 53 || x === 10752; })) return false;   // TMDB: رعب، جريمة، إثارة، حرب
+    if (c.some(function (x) { return KIDS_BAD.test(x); })) return false;
+    return c.some(function (x) { return /رسوم|انمي|عائل|أطفال|اطفال|Animation|Family|Kids/i.test(x); }) || g.indexOf(16) >= 0 || g.indexOf(10751) >= 0 || g.indexOf(10762) >= 0;
+  }
   function kidsFilter(list) { return isKids() ? list.filter(kidsOk) : list; }
   function renderKidsHome() {
     var me = current; loading();
@@ -2673,6 +2709,7 @@
       '<div class="tm-credit">الصورة من TMDB</div></div>';
     actorWorks(a).then(function (l) {
       if (current !== me) return;
+      l = kidsFilter(l);
       $('#actInfo').textContent = l.length ? l.length + ' عمل موجود بسينمانا' : 'ما لكيت أعمال إله بسينمانا';
       $('#g').innerHTML = l.map(function (x) { return cardHTML(x); }).join('');
       bindCards($('#g')); focus($('.card', view));
@@ -2792,7 +2829,7 @@
     }).then(function (l) {
       if (current !== me) return;
       remember(l);
-      l = l.filter(function (x) { return !reg || x.reg === reg; });
+      l = kidsFilter(l).filter(function (x) { return !reg || x.reg === reg; });
       l = sort === 'added' ? l.slice().sort(function (a, b) { return (+b.nb) - (+a.nb); }) : sortItems(l, sort);
       $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ماكو مسرحيات بهالفلتر' + (reg ? ' (ممكن بلدها مو معروف، شوف «الكل»)' : '') + '</div>';
       bindCards($('#g'));
@@ -2997,6 +3034,7 @@
     if (mine.length) { $('#rmMine').innerHTML = rowHTML('📍 مسلسلاتك — وين وصلت', mine); bindCards($('#rmMine')); }
     ramadanSeries(R).then(function (l) {
       if (current !== me) return;
+      l = kidsFilter(l);
       var box = $('#rmAll');
       box.innerHTML = l.length ? '<h2 class="sec-h">كل مسلسلات رمضان ' + R.y + '</h2><div class="grid" id="g">' + l.map(function (x) { return cardHTML(x); }).join('') + '</div>' :
         '<div class="msg">' + (R.days > 0 ? 'المسلسلات تنزل من يبدي رمضان، ارجع بعدين 🌙' : 'بعد ما نزلت مسلسلات بسينمانا') + '</div>';
@@ -3288,7 +3326,7 @@
       if (P.tok !== tok) return;
       var sub = { url: 'opensubtitles:' + id, label: label, ext: 'srt', cues: parseCues(text) };
       P.subs.push(sub);
-      if (P.sub && /عربي/.test(P.sub.label)) return;   // اختار عربي بنفسه
+      if (P.userSub || (P.sub && /عربي/.test(P.sub.label))) return;   // اختار ترجمة (أو بدون) بنفسه
       P.sub = sub; P.cues = sub.cues;
       toast('🌍 ما جانت بيه ترجمة عربية، فجبت ترجمة «' + label + '» من الإنترنت', 5000);
     };
@@ -3751,6 +3789,7 @@
     }).catch(function () {});
     P.subKey = 'subShift:' + metaId; P.subShift = +(store(P.subKey) || 0);
     accAdd(KIND.continueW, metaId); accAdd(KIND.history, item.nb);
+    P.userSub = false; P.lastSaveS = -1;
     P.item = item; P.show = show || null; P.next = nextFn || null; P.files = []; P.subs = []; P.sub = null; P.cues = []; P.dom = null; P.lastT = 0; P.tried = {};
     P.el.hidden = false; $('#menu').hidden = true; $('#spinner').hidden = false;
     $('#osdTitle').textContent = item.title || '';
@@ -3783,6 +3822,7 @@
       if (!noSubs && !subs.some(function (s) { return s.label === 'عربي'; })) autoArabicSubs(item, show, playTok);
     });
     api('transcoddedFiles/id/' + item.nb, 10 * 60e3).then(function (r0) {
+      if (P.tok !== playTok || P.el.hidden) return;   // طلعت من المشغل أو بدّلت حلقة قبل ما توصل الملفات
       var files = asList(r0).filter(function (f) { return f && f.videoUrl; });
       if (!files.length) throw new Error('ماكو ملفات تشغيل لهذا العنوان');
       files.sort(function (a, b) { return resNum(b) - resNum(a); });
@@ -3792,6 +3832,7 @@
       P.stalls = [];
       load(P.q.videoUrl, startAt || 0);
     }).catch(function (e) {
+      if (P.tok !== playTok || P.el.hidden) return;
       $('#spinner').hidden = true;
       toast(e.message || 'تعذر التشغيل', 4000);
       closePlayer();
@@ -3826,13 +3867,16 @@
   function osdSecs() { return +(store('osdSecs') || 5); }
   window.__closePlayer = function () { if (!P.el.hidden) closePlayer(); };   // زر الرجوع باللمس (الويب/الأندرويد)
   function closePlayer() {
+    P.tok = (P.tok || 0) + 1;   // أي طلب تشغيل معلّق ما يشتغل بعد الإغلاق
     savePos(); hideNextCard(); stopCanvas();
     if (lastFit === 'tvzoom') setTvAspect('16x9');
     lastFit = null;
     clearTimeout(stallT);
     P.v.pause(); P.v.removeAttribute('src'); P.v.load();
     P.el.hidden = true; P.el.classList.remove('osd');
-    if (current) current();
+    // صفحة التفاصيل نعيد رسمها (حتى يتحدث «إكمال»)، وباقي الصفحات نرجع لنفس المكان بدل ما تنرسم من الأول
+    if ($('.det', view) && current) current();
+    else { var lf = lastContentFocus; if (lf && view.contains(lf)) lf.focus(); else focus(firstContent()); }
   }
   function showOSD() {
     P.el.classList.add('osd');
@@ -4016,10 +4060,11 @@
     var seg = null;
     for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
     P.seg = seg;
-    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (seg && $('#menu').hidden) sb.focus(); }
+    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (seg && $('#menu').hidden && !P.el.classList.contains('osd')) sb.focus(); }
     for (var i = 0; i < c.length; i++) { if (c[i].a > t) break; if (t <= c[i].b) { txt = c[i].t; break; } }
     var s = $('#subs'); if (s.textContent !== txt) s.innerText = txt;
-    if (Math.floor(t) % 15 === 0) savePos();
+    var sec = Math.floor(v.currentTime);
+    if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
   });
   var stallT = 0;
   function armStall() {
@@ -4116,7 +4161,7 @@
           if (o.size) { store('subSize', o.size); applyLook(); return; }
           if (o.bg) { store('subBg', !store('subBg')); applyLook(); return; }
           if (o.shift !== undefined) { shiftSubs(o.shift); setTimeout(function () { $('#btnS').click(); focus($$('#menu button')[o.shift < 0 ? opts.length - 3 : o.shift > 0 ? opts.length - 2 : opts.length - 1]); }, 0); return; }
-          setSub(o.s);
+          setSub(o.s); P.userSub = true;
           if (P.item && (speaksArabic(P.item) || (P.show && speaksArabic(P.show)))) store('subOn:' + (P.item.root || P.item.nb), !!o.s || null);   // يخص هالعمل بس
           else store('subOff', !o.s);
         });
