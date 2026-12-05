@@ -4125,7 +4125,7 @@
     if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
   });
   var stallT = 0;
-  // أول تشغيل: إذا الفيديو ما بدا خلال 8 ثواني نجرب السيرفر الثاني مرة وحدة (قبل جان 20). بعدها 20 ثانية مثل قبل
+  // أول تشغيل: إذا 8 ثواني ما وصلت ولا بيانات (progress يعيد العداد) نجرب السيرفر الثاني مرة وحدة (قبل جان 20). بعدها 20 ثانية مثل قبل
   function armStall() {
     clearTimeout(stallT);
     var fast = !P.started && !P.fastTried;
@@ -4133,6 +4133,7 @@
   }
   P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
+  P.v.addEventListener('progress', function () { if (!P.started && !P.el.hidden && P.v.src) armStall(); });   // قبل ما يبدي: ما نبدّل السيرفر إذا البيانات دا توصل (بطيء بس شغّال)
   P.v.addEventListener('playing', function () { P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
   P.v.addEventListener('pause', function () { clearTimeout(stallT); $('#btnPlay').textContent = '▶ تشغيل'; if (!P.el.hidden) showOSD(); });
   P.v.addEventListener('ended', function () { store('pos:' + (P.item && P.item.nb), 1); hideNextCard(); if (P.next) playNext(); else closePlayer(); });
