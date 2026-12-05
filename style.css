@@ -271,8 +271,7 @@ bdi { unicode-bidi: isolate; }
   font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .newb { position: absolute; bottom: 10px; right: 10px; background: #f5c518; color: #000; font-size: 18px; font-weight: 800; padding: 3px 10px; border-radius: 6px; }
 body.kids .nav[data-tab="new"], body.kids .nav[data-tab="movies"], body.kids .nav[data-tab="series"],
-body.kids .nav[data-tab="anime"], body.kids .nav[data-tab="settings"], body.kids .nav[data-tab="stats"],
-body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .nav[data-tab="discover"], body.kids .nav[data-tab="ramadan"] { display: none !important; }
+body.kids .nav[data-tab="anime"], body.kids .nav[data-tab="settings"], body.kids .nav[data-tab="stats"] { display: none; }
 .kids-hero { margin: 40px 60px 10px 50px; font-size: 54px; font-weight: 800; color: #ffd25e; }
 .who-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 40px; margin-top: 60px; }
 .who-item { display: flex; flex-direction: column; align-items: center; gap: 12px; }

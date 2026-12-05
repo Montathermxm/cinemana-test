@@ -122,14 +122,11 @@ html.port #subs { left: calc(40px + var(--ins, 0px)); }
 /* المشغل يملي الشاشة كلها (حتى تحت النوتش والشريط) */
 #player { background: #000; }
 /* من الشاشة الرئيسية: المحتوى ما يندس تحت الساعة/النوتش (المشغل مستثنى) */
-.web-app.port #view { top: var(--sat, 0px); }
-.web-app.port #side { padding-bottom: var(--sab, 0px); height: calc(118px + var(--sab, 0px)); }
-.web-app.port #view { bottom: calc(118px + var(--sab, 0px)); }
-.web-app.land #view { left: var(--sal, 0px); right: calc(120px + var(--sar, 0px)); }
-.web-app.land #side { right: var(--sar, 0px); }
-.web-app #touchBack { margin-top: var(--sat, 0px); margin-left: var(--sal, 0px); }
-.web-app #toast { top: calc(50px + var(--sat, 0px)); }
-.web-app.port #webKeys { bottom: calc(140px + var(--sab, 0px)); }
+.web-app.port #view { top: env(safe-area-inset-top); }
+.web-app.port #side { padding-bottom: env(safe-area-inset-bottom); height: calc(118px + env(safe-area-inset-bottom)); }
+.web-app.port #view { bottom: calc(118px + env(safe-area-inset-bottom)); }
+.web-app.land #view { left: env(safe-area-inset-left); }
+.web-app.land #touchBack, .web-app.port #touchBack { margin-top: env(safe-area-inset-top); margin-left: env(safe-area-inset-left); }
 
 /* المشغل يغطي كل الشاشة حتى لو الحساب نقص شوية */
 .web-app #player { min-width: 100%; min-height: 100%; }
@@ -149,8 +146,3 @@ html.web-app { background: #000; }
 .tab.port .det .meta, .tab.port .det .cats, .tab.port .det .acts { justify-content: flex-start; }
 .tab.port .key { height: 76px; font-size: 32px; }
 .tab #touchBack, .tab #playerBack { width: 96px; height: 96px; }
-
-/* الموبايل بالعرض: الأزرار بعيدة عن النوتش (الفيديو نفسه يبقى يملي الشاشة) */
-.web-app.land #osd { padding-left: calc(40px + var(--sal, 0px)); padding-right: calc(40px + var(--sar, 0px)); }
-.web-app.land #playerBack { left: calc(40px + var(--sal, 0px)); }
-.web-app.land #subs { left: calc(40px + var(--sal, 0px)); right: calc(40px + var(--sar, 0px)); }

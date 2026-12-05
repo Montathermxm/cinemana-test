@@ -39,23 +39,8 @@
         var raw = localStorage.getItem(k); STM[k] = raw;
         return JSON.parse(raw);
       }
-      var j = JSON.stringify(v);
-      try { localStorage.setItem(k, j); }
-      catch (qe) { if (!freeSpace(k)) throw qe; localStorage.setItem(k, j); }   // التخزين امتلى: نمسح الكاش ونعيد، حتى مكان المشاهدة ما يضيع
-      STM[k] = j;
+      var j = JSON.stringify(v); localStorage.setItem(k, j); STM[k] = j;
     } catch (e) { delete STM[k]; return null; }
-  }
-  // كاشات نقدر نرجع نجيبها من النت. نمسحها من الأثقل (ترجمات محفوظة، قوائم TMDB، الصفحات) حتى يرجع مكان للبيانات المهمة
-  var CACHE_KEYS = /^(osc:|tc:|c:|plays|tmCin$|tmMatch$|oscIdx$|actN)/;
-  function freeSpace(keep) {
-    try {
-      var ks = Object.keys(localStorage).filter(function (x) { return x !== keep && CACHE_KEYS.test(x); });
-      if (!ks.length) return false;
-      ks.sort(function (a, b) { return (localStorage.getItem(b) || '').length - (localStorage.getItem(a) || '').length; });
-      var n = 0; ks.slice(0, Math.max(3, Math.ceil(ks.length / 2))).forEach(function (x) { localStorage.removeItem(x); n++; });
-      STM = {}; TMM = null; TMC = null;
-      return n > 0;
-    } catch (e) { return false; }
   }
   (function migrateProfiles() {
     try {
@@ -347,10 +332,10 @@
     while (view.firstChild) frag.appendChild(view.firstChild);
     return s;
   }
-  function go(render) { stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); current = render; lastContentFocus = null; view._typing = null; render(); }
+  function go(render) { stopPreview(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); current = render; lastContentFocus = null; view._typing = null; render(); }
   function back() {
     if (!stack.length) return false;
-    stopPreview(); cancelPre(); var e = stack.pop(); view._typing = null;
+    stopPreview(); var e = stack.pop(); view._typing = null;
     if (typeof e === 'function') { current = e; current(); return true; }
     current = e.render; view.innerHTML = ''; view.appendChild(e.frag);
     view._typing = e.typing || null; view._micOff = e.micOff;
@@ -379,7 +364,7 @@
     ramadan: function () { renderRamadan(); }
   };
   function openTab(name) {
-    stopPreview(); cancelPre(); clearTimeout(heroT); stack = []; setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
+    stopPreview(); clearTimeout(heroT); stack = []; setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
     view.scrollTop = 0; current();
   }
 
@@ -588,7 +573,7 @@
 
   /* ---------- grids ---------- */
   function gridInto(box, loader, first) {
-    var me = current, page = 0, busy = false, done = false, had = {}, dupPages = 0;
+    var me = current, page = 0, busy = false, done = false;
     box.innerHTML = '<div class="msg grid-wait" style="margin-top:60px">⏳ جاري التحميل…</div>';
     function more() {
       if (busy || done) return;
@@ -596,10 +581,7 @@
       loader(page).then(function (items) {
         // حتى لو طلعنا من الصفحة نكمل نضيف للشبكة (ممكن تكون محفوظة ونرجعلها)
         var rawN = items.length; items = kidsFilter(items);
-        // نشيل المكرر: إذا نزلت أعمال جديدة وانت تتصفح، الصفحات تتزحلق ويرجع نفس العمل
-        items = items.filter(function (x) { if (had[x.nb]) return false; had[x.nb] = 1; return true; });
-        if (!items.length && rawN) { busy = false; page++; if (++dupPages > 8) { done = true; return; } more(); return; }
-        dupPages = 0;
+        if (!items.length && rawN) { busy = false; page++; more(); return; }
         busy = false; page++;
         var w = $('.grid-wait', box); if (w) w.remove();
         if (!items.length) { done = true; if (!box.children.length) box.innerHTML = '<div class="msg" style="margin-top:60px">ماكو نتائج</div>'; return; }
@@ -1296,8 +1278,6 @@
   function renderDetails(nb, isSeries) {
     var me = current, base = cache[nb] || { nb: nb };
     loading();
-    // الويب: نبدي نحضّر الفيديو ويا طلب التفاصيل بنفس الوقت (مو بعده)، فنربح وقت رد السيرفر
-    if (window.__rotated && !(isSeries || base.series)) api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { if (current === me) { warmVideo(r); prewarm(r, resumePos(nb)); } }).catch(function () {});
     // بعض الأعمال العربية الجديدة سيرفر سينمانا يرفض يعطي تفاصيلها (HTTP 400)، فنعرضها من المعلومات اللي عندنا
     api('allVideoInfo/id/' + nb).catch(function (e) {
       if (base && base.title) { base.detailsErr = e.message; return { __cache: true }; }
@@ -1309,7 +1289,7 @@
       Object.keys(base).forEach(function (k) { if ((!it[k] || (Array.isArray(it[k]) && !it[k].length)) && base[k]) it[k] = base[k]; });
       it.raw = raw || {}; it.series = isSeries || it.series; cache[nb] = it;
       clearNew(nb);
-      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (r) { if (current === me) { warmVideo(r); prewarm(r, resumePos(nb)); } }).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
+      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
       var resume = resumePos(nb);
       var meta = (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + (it.year ? '<span>' + esc(it.year) + '</span>' : '') +
         '<span>' + (it.series ? 'مسلسل' : 'فلم') + '</span>' + (it.raw.duration ? '<span>' + esc(it.raw.duration) + '</span>' : '');
@@ -1450,19 +1430,9 @@
         $$('#eps .ep').forEach(function (b) { b.onclick = function () { playEp(s, +b.getAttribute('data-i')); }; });
         if (focusEp !== undefined) focus($$('#eps .ep')[focusEp] || $('#eps .ep'));
       }
-      // «إكمال»: آخر حلقة انشافت، وإذا خالصة (pos = 1) الحلقة اللي بعدها. ثابت حتى لو بدّلت الموسم من الأزرار
-      var res = null;
-      if (last && bySeason[last.s]) {
-        res = { s: last.s, i: Math.min(last.i, bySeason[last.s].length - 1) };
-        if (store('pos:' + bySeason[res.s][res.i].nb) === 1) {
-          if (res.i + 1 < bySeason[res.s].length) res.i++;
-          else { var k0 = seasons.indexOf(res.s); if (k0 + 1 < seasons.length) res = { s: seasons[k0 + 1], i: 0 }; }
-        }
-      }
-      var resEp = res ? bySeason[res.s][res.i] : null;
-      if (res) sel = res.s;
-      $('#acts').insertAdjacentHTML('afterbegin', '<button class="f btn" id="play">▶ ' + (res ? 'إكمال: الموسم ' + res.s + ' الحلقة ' + esc(resEp.ep || res.i + 1) : 'شاهد الحلقة الأولى') + '</button>');
-      $('#play').onclick = function () { if (res) playEp(res.s, res.i); else playEp(seasons[0], 0); };
+      var resumeIdx = last && last.s === sel ? last.i : 0;
+      $('#acts').insertAdjacentHTML('afterbegin', '<button class="f btn" id="play">▶ ' + (last ? 'إكمال: الموسم ' + last.s + ' الحلقة ' + ((bySeason[last.s][last.i] || {}).ep || last.i + 1) : 'شاهد الحلقة الأولى') + '</button>');
+      $('#play').onclick = function () { playEp(sel, resumeIdx); };
       $('#acts').insertAdjacentHTML('beforeend', '<button class="f btn alt" id="quoteBtn">🔍 وين كال هالجملة؟</button>');
       $('#quoteBtn').onclick = function () { openQuote(show, { seasons: seasons, bySeason: bySeason, sel: function () { return sel; }, playEp: playEp }); };
       drawSeason(sel);
@@ -1549,15 +1519,7 @@
     draw(); kb(); focus($('#nkb .key'));
   }
   // محتوى الأطفال: بس الرسوم المتحركة والعائلي
-  // لازم يكون كرتون/عائلي، وما بيه تصنيف للكبار (الانمي بروحه مو مضمون للأطفال)
-  var KIDS_BAD = /رعب|جريم|إثار|اثار|حرب|عنف|دموي|بالغ|Horror|Crime|Thriller|War|Adult|Ecchi|Seinen/i;
-  function kidsOk(it) {
-    var c = (it.cats || []).concat(((it.raw && it.raw.categories) || []).map(function (x) { return x.ar_title || x.en_title || ''; }));
-    var tr = tmRec(it), g = (tr && tr.g) || [];
-    if (g.some(function (x) { return x === 27 || x === 80 || x === 53 || x === 10752; })) return false;   // TMDB: رعب، جريمة، إثارة، حرب
-    if (c.some(function (x) { return KIDS_BAD.test(x); })) return false;
-    return c.some(function (x) { return /رسوم|انمي|عائل|أطفال|اطفال|Animation|Family|Kids/i.test(x); }) || g.indexOf(16) >= 0 || g.indexOf(10751) >= 0 || g.indexOf(10762) >= 0;
-  }
+  function kidsOk(it) { return (it.cats || []).some(function (c) { return /رسوم|انمي|عائل|Animation|Family|Kids/i.test(c); }); }
   function kidsFilter(list) { return isKids() ? list.filter(kidsOk) : list; }
   function renderKidsHome() {
     var me = current; loading();
@@ -2711,7 +2673,6 @@
       '<div class="tm-credit">الصورة من TMDB</div></div>';
     actorWorks(a).then(function (l) {
       if (current !== me) return;
-      l = kidsFilter(l);
       $('#actInfo').textContent = l.length ? l.length + ' عمل موجود بسينمانا' : 'ما لكيت أعمال إله بسينمانا';
       $('#g').innerHTML = l.map(function (x) { return cardHTML(x); }).join('');
       bindCards($('#g')); focus($('.card', view));
@@ -2831,7 +2792,7 @@
     }).then(function (l) {
       if (current !== me) return;
       remember(l);
-      l = kidsFilter(l).filter(function (x) { return !reg || x.reg === reg; });
+      l = l.filter(function (x) { return !reg || x.reg === reg; });
       l = sort === 'added' ? l.slice().sort(function (a, b) { return (+b.nb) - (+a.nb); }) : sortItems(l, sort);
       $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ماكو مسرحيات بهالفلتر' + (reg ? ' (ممكن بلدها مو معروف، شوف «الكل»)' : '') + '</div>';
       bindCards($('#g'));
@@ -3036,7 +2997,6 @@
     if (mine.length) { $('#rmMine').innerHTML = rowHTML('📍 مسلسلاتك — وين وصلت', mine); bindCards($('#rmMine')); }
     ramadanSeries(R).then(function (l) {
       if (current !== me) return;
-      l = kidsFilter(l);
       var box = $('#rmAll');
       box.innerHTML = l.length ? '<h2 class="sec-h">كل مسلسلات رمضان ' + R.y + '</h2><div class="grid" id="g">' + l.map(function (x) { return cardHTML(x); }).join('') + '</div>' :
         '<div class="msg">' + (R.days > 0 ? 'المسلسلات تنزل من يبدي رمضان، ارجع بعدين 🌙' : 'بعد ما نزلت مسلسلات بسينمانا') + '</div>';
@@ -3328,7 +3288,7 @@
       if (P.tok !== tok) return;
       var sub = { url: 'opensubtitles:' + id, label: label, ext: 'srt', cues: parseCues(text) };
       P.subs.push(sub);
-      if (P.userSub || (P.sub && /عربي/.test(P.sub.label))) return;   // اختار ترجمة (أو بدون) بنفسه
+      if (P.sub && /عربي/.test(P.sub.label)) return;   // اختار عربي بنفسه
       P.sub = sub; P.cues = sub.cues;
       toast('🌍 ما جانت بيه ترجمة عربية، فجبت ترجمة «' + label + '» من الإنترنت', 5000);
     };
@@ -3546,38 +3506,20 @@
       var files = asList(r).filter(function (x) { return x && x.videoUrl; });
       w('ملفات: ' + files.map(function (f) { return f.resolution; }).join(', '));
       var seq = Promise.resolve();
-      // نجرب بعنصر فيديو حقيقي (مثل المشغل بالضبط، وما يحتاج CORS مثل XHR): وقت أول معلومات، وأول صورة، والقفز لنص الفلم (مثل الإكمال)
-      var pick = files.filter(function (f) { var n = resNum(f); return n >= 360 && n <= 720; });
-      if (!pick.length) pick = files.slice(0, 2);
-      pick.forEach(function (f) {
+      files.slice(0, 3).forEach(function (f) {
         ['com', 'cc'].forEach(function (t) {
           seq = seq.then(function () {
             return new Promise(function (ok) {
-              var v = document.createElement('video'), t0 = Date.now(), res = [], fin = false, step = 'meta';
-              v.muted = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
-              v.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none';
-              var end = function (why) {
-                if (fin) return; fin = true; clearTimeout(to);
-                if (why) res.push(why);
-                w(resLabel(f) + ' .' + t + ': ' + res.join('، '));
-                try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
-                if (v.parentNode) v.parentNode.removeChild(v); ok();
+              var r2 = new XMLHttpRequest(); r2.open('GET', host(f.videoUrl, t), true); r2.setRequestHeader('Range', 'bytes=0-15');
+              r2.responseType = 'arraybuffer'; r2.timeout = 15000;
+              r2.onload = function () {
+                var b = new Uint8Array(r2.response || []), txt = '';
+                for (var i = 0; i < Math.min(b.length, 90); i++) txt += (b[i] >= 32 && b[i] < 127) ? String.fromCharCode(b[i]) : '.';
+                w(f.resolution + ' .' + t + ': HTTP ' + r2.status + ' ' + r2.getResponseHeader('Content-Type') + ' ' + txt.replace(/\s+/g, ' ')); ok();
               };
-              var to = setTimeout(function () { end('⛔ ما وصل (' + step + ') خلال 20 ثانية'); }, 20000);
-              v.addEventListener('loadedmetadata', function () {
-                res.push('معلومات ' + ((Date.now() - t0) / 1000).toFixed(1) + 'ث');
-                step = 'صورة'; var p = v.play(); if (p && p.catch) p.catch(function (e) { res.push('play: ' + e.name); });
-              });
-              v.addEventListener('playing', function () {
-                if (step !== 'صورة') return;
-                res.push('أول صورة ' + ((Date.now() - t0) / 1000).toFixed(1) + 'ث');
-                step = 'قفز'; var t1 = Date.now();
-                v.addEventListener('playing', function () { if (step === 'قفز') { res.push('بعد القفز ' + ((Date.now() - t1) / 1000).toFixed(1) + 'ث'); end(); } });
-                v.currentTime = Math.min((v.duration || 0) * 0.4, 2400);
-              });
-              v.addEventListener('error', function () { end('خطأ ' + (v.error ? v.error.code : '?')); });
-              document.body.appendChild(v);
-              v.src = host(f.videoUrl, t); v.load();
+              r2.onerror = function () { w(f.resolution + ' .' + t + ': network error'); ok(); };
+              r2.ontimeout = function () { w(f.resolution + ' .' + t + ': timeout'); ok(); };
+              r2.send();
             });
           });
         });
@@ -3809,7 +3751,6 @@
     }).catch(function () {});
     P.subKey = 'subShift:' + metaId; P.subShift = +(store(P.subKey) || 0);
     accAdd(KIND.continueW, metaId); accAdd(KIND.history, item.nb);
-    P.userSub = false; P.lastSaveS = -1;
     P.item = item; P.show = show || null; P.next = nextFn || null; P.files = []; P.subs = []; P.sub = null; P.cues = []; P.dom = null; P.lastT = 0; P.tried = {};
     P.el.hidden = false; $('#menu').hidden = true; $('#spinner').hidden = false;
     $('#osdTitle').textContent = item.title || '';
@@ -3831,7 +3772,6 @@
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
     var playTok = P.tok = (P.tok || 0) + 1;
-    P.started = false; P.fastTried = 0;
     // الفيديو يبدي أول ما توصل الملفات، والترجمة تنربط من توصل (قبل جان ينتظرها)
     subsP.then(function (subs) {
       if (P.tok !== playTok) return;
@@ -3843,7 +3783,6 @@
       if (!noSubs && !subs.some(function (s) { return s.label === 'عربي'; })) autoArabicSubs(item, show, playTok);
     });
     api('transcoddedFiles/id/' + item.nb, 10 * 60e3).then(function (r0) {
-      if (P.tok !== playTok || P.el.hidden) return;   // طلعت من المشغل أو بدّلت حلقة قبل ما توصل الملفات
       var files = asList(r0).filter(function (f) { return f && f.videoUrl; });
       if (!files.length) throw new Error('ماكو ملفات تشغيل لهذا العنوان');
       files.sort(function (a, b) { return resNum(b) - resNum(a); });
@@ -3853,52 +3792,15 @@
       P.stalls = [];
       load(P.q.videoUrl, startAt || 0);
     }).catch(function (e) {
-      if (P.tok !== playTok || P.el.hidden) return;
       $('#spinner').hidden = true;
       toast(e.message || 'تعذر التشغيل', 4000);
       closePlayer();
     });
   }
-  // نفتح الاتصال بسيرفر الفيديو من قبل (DNS + TLS) حتى التشغيل يبدي أسرع
-  var warmed = {};
-  function warmVideo(r) {
-    var f = asList(r).filter(function (x) { return x && x.videoUrl; })[0]; if (!f) return;
-    var m = String(host(f.videoUrl)).match(/^https?:\/\/[^\/]+/); if (!m || warmed[m[0]]) return;
-    warmed[m[0]] = 1;
-    var l = document.createElement('link'); l.rel = 'preconnect'; l.href = m[0]; document.head.appendChild(l);
-  }
-  // الويب بس: من تنفتح صفحة الفلم، المشغل نفسه يبدي يحمّل نفس الملف اللي راح يشتغل (وهو مخفي)، فلما تدوس تشغيل يكون جاهز.
-  // سيرفر سينمانا ياخذ 6–9 ثواني بس حتى يرد بأول معلومات الفلم. ينلغي إذا طلعت من الصفحة.
-  function prewarm(r, t) {
-    if (!window.__rotated || !P.el.hidden) return;
-    var files = asList(r).filter(function (f) { return f && f.videoUrl; });
-    if (!files.length) return;
-    files.sort(function (a, b) { return resNum(b) - resNum(a); });
-    var pref = startQuality(), f = files.filter(function (x) { return resNum(x) <= pref; })[0] || files[files.length - 1];
-    var url = host(f.videoUrl, tld());
-    if (P.pre && P.pre.url === url) return;
-    P.v.preload = 'auto'; P.v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); P.v.load();
-    P.pre = { url: url };
-  }
-  function cancelPre() {
-    if (!P.pre || !P.el.hidden) return;
-    P.pre = null;
-    try { P.v.removeAttribute('src'); P.v.load(); } catch (e) { /* */ }
-  }
   function load(url, t, keepTried) {
     var v = P.v;
     if (!keepTried) P.tried = {};
     url = host(url, P.dom || tld());
-    var pre = P.pre; P.pre = null;
-    if (pre && pre.url === url && !keepTried && v.getAttribute('src')) {   // جاهز من صفحة الفلم: لا نعيد التحميل
-      P.cur = url; P.tried[url] = 1; P.loadAt = Date.now(); armStall();
-      var go2 = function () {
-        if (t > 5 && Math.abs((v.currentTime || 0) - t) > 3 && (!v.duration || t < v.duration - 10)) v.currentTime = t;
-        v.play();
-      };
-      if (v.readyState >= 1) go2(); else v.addEventListener('loadedmetadata', function h() { v.removeEventListener('loadedmetadata', h); go2(); });
-      return;
-    }
     P.cur = url; P.tried[url] = 1; P.loadAt = Date.now();
     v.src = url + (t > 5 ? '#t=' + Math.floor(t) : ''); v.load();
     var once = function () {
@@ -3924,17 +3826,13 @@
   function osdSecs() { return +(store('osdSecs') || 5); }
   window.__closePlayer = function () { if (!P.el.hidden) closePlayer(); };   // زر الرجوع باللمس (الويب/الأندرويد)
   function closePlayer() {
-    P.tok = (P.tok || 0) + 1;   // أي طلب تشغيل معلّق ما يشتغل بعد الإغلاق
     savePos(); hideNextCard(); stopCanvas();
     if (lastFit === 'tvzoom') setTvAspect('16x9');
     lastFit = null;
     clearTimeout(stallT);
-    P.pre = null;
     P.v.pause(); P.v.removeAttribute('src'); P.v.load();
     P.el.hidden = true; P.el.classList.remove('osd');
-    // صفحة التفاصيل نعيد رسمها (حتى يتحدث «إكمال»)، وباقي الصفحات نرجع لنفس المكان بدل ما تنرسم من الأول
-    if ($('.det', view) && current) current();
-    else { var lf = lastContentFocus; if (lf && view.contains(lf)) lf.focus(); else focus(firstContent()); }
+    if (current) current();
   }
   function showOSD() {
     P.el.classList.add('osd');
@@ -4118,23 +4016,19 @@
     var seg = null;
     for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
     P.seg = seg;
-    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (seg && $('#menu').hidden && !P.el.classList.contains('osd')) sb.focus(); }
+    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (seg && $('#menu').hidden) sb.focus(); }
     for (var i = 0; i < c.length; i++) { if (c[i].a > t) break; if (t <= c[i].b) { txt = c[i].t; break; } }
     var s = $('#subs'); if (s.textContent !== txt) s.innerText = txt;
-    var sec = Math.floor(v.currentTime);
-    if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
+    if (Math.floor(t) % 15 === 0) savePos();
   });
   var stallT = 0;
-  // أول تشغيل: إذا 8 ثواني ما وصلت ولا بيانات (progress يعيد العداد) نجرب السيرفر الثاني مرة وحدة (قبل جان 20). بعدها 20 ثانية مثل قبل
   function armStall() {
     clearTimeout(stallT);
-    var fast = !P.started && !P.fastTried;
-    stallT = setTimeout(function () { if (P.el.hidden || !P.v.src) return; if (fast) P.fastTried = 1; recover('stall'); }, fast ? 8000 : 20000);
+    stallT = setTimeout(function () { if (!P.el.hidden && P.v.src) recover('stall'); }, 20000);
   }
   P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
-  P.v.addEventListener('progress', function () { if (!P.started && !P.el.hidden && P.v.src) armStall(); });   // قبل ما يبدي: ما نبدّل السيرفر إذا البيانات دا توصل (بطيء بس شغّال)
-  P.v.addEventListener('playing', function () { P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
+  P.v.addEventListener('playing', function () { clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
   P.v.addEventListener('pause', function () { clearTimeout(stallT); $('#btnPlay').textContent = '▶ تشغيل'; if (!P.el.hidden) showOSD(); });
   P.v.addEventListener('ended', function () { store('pos:' + (P.item && P.item.nb), 1); hideNextCard(); if (P.next) playNext(); else closePlayer(); });
 
@@ -4222,7 +4116,7 @@
           if (o.size) { store('subSize', o.size); applyLook(); return; }
           if (o.bg) { store('subBg', !store('subBg')); applyLook(); return; }
           if (o.shift !== undefined) { shiftSubs(o.shift); setTimeout(function () { $('#btnS').click(); focus($$('#menu button')[o.shift < 0 ? opts.length - 3 : o.shift > 0 ? opts.length - 2 : opts.length - 1]); }, 0); return; }
-          setSub(o.s); P.userSub = true;
+          setSub(o.s);
           if (P.item && (speaksArabic(P.item) || (P.show && speaksArabic(P.show)))) store('subOn:' + (P.item.root || P.item.nb), !!o.s || null);   // يخص هالعمل بس
           else store('subOff', !o.s);
         });
