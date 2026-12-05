@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.2';
+  var VERSION = '2.5.3';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3907,7 +3907,7 @@
       P.files = files;
       var pref = startQuality();
       P.q = files.filter(function (f) { return resNum(f) <= pref; })[0] || files[files.length - 1];
-      P.stalls = []; P.okSecs = 0; P.userQ = false; P.autoQ = netAuto() && pref < (store('quality') || 720);   // بدينا بأقل من المفضلة بسبب النت الضعيف قبل
+      P.stalls = []; P.okSecs = 0; P.userQ = false; P.downs = 0; P.upAfter = 240; P.autoQ = netAuto() && pref < (store('quality') || 720);   // بدينا بأقل من المفضلة بسبب النت الضعيف قبل
       load(P.q.videoUrl, startAt || 0);
     }).catch(function (e) {
       if (P.tok !== playTok || P.el.hidden) return;
@@ -4169,7 +4169,7 @@
       $('#tCur').textContent = fmtTime(v.currentTime); $('#tDur').textContent = fmtTime(v.duration);
     }
     var c = P.cues, t = v.currentTime - (P.subShift || 0), txt = '';
-    if (!v.paused && P.lastStatT != null) { var dd = v.currentTime - P.lastStatT; if (dd > 0 && dd < 3) { P.statAcc = (P.statAcc || 0) + dd; if (P.autoQ && (P.okSecs = (P.okSecs || 0) + dd) > 240) netUp(); } }
+    if (!v.paused && P.lastStatT != null) { var dd = v.currentTime - P.lastStatT; if (dd > 0 && dd < 3) { P.statAcc = (P.statAcc || 0) + dd; if (P.autoQ && (P.okSecs = (P.okSecs || 0) + dd) > (P.upAfter || 240)) netUp(); } }
     P.lastStatT = v.currentTime;
     if (v.currentTime > 0) P.lastT = v.currentTime;
     var seg = null;
@@ -4236,10 +4236,10 @@
     if (now - (P.loadAt || 0) < 8000 || now - (P.seekAt || 0) < 4000) return;   // التحميل الأول والتقديم مو تقطيع
     P.stalls = (P.stalls || []).filter(function (t) { return now - t < 120000; }); P.stalls.push(now);
     if (P.stalls.length < 3) return;
-    if (P.userQ) return;   // المستخدم اختار الجودة بنفسه بهالتشغيل
     var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);   // الآيفون: 360/480 القفز بيها ما يوصل، فما ننزل تحت 720
     var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q) && (!ios || resNum(f) >= 720); })[0];
     if (!lower) return;
+    P.downs = (P.downs || 0) + 1; P.upAfter = 240 * Math.pow(2, P.downs - 1);   // كل ما ينزل مرة ثانية، ينتظر ضعف الوقت قبل ما يصعد (حتى ما يتأرجح)
     P.stalls = []; P.autoQ = true; P.okSecs = 0; store('netSlow', { q: resNum(lower), at: now }); plog('نت ضعيف', { to: resLabel(lower) });
     toast('📶 النت ضعيف، نزّلت الجودة لـ ' + resLabel(lower) + ' حتى ما يقطّع', 5000);
     var t = v.currentTime; P.q = lower; load(lower.videoUrl, t, true);
@@ -4247,7 +4247,7 @@
   // الجودة ترجع وحدها: إذا نزّلناها (أو بدينا بأقل من المفضلة بسبب النت)، و4 دقايق تشغيل بدون تقطيع → نصعد درجة وحدة
   function netUp() {
     var v = P.v;
-    if (!P.autoQ || P.userQ || !netAuto() || !P.q || P.el.hidden || v.paused) return;
+    if (!P.autoQ || !netAuto() || !P.q || P.el.hidden || v.paused) return;
     var pref = store('quality') || 720;
     var ups = P.files.filter(function (f) { return resNum(f) > resNum(P.q) && resNum(f) <= pref; });
     var up = ups[ups.length - 1];   // الملفات مرتبة من الأعلى، فالأخير = الدرجة اللي فوگها مباشرة
