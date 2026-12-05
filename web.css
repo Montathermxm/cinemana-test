@@ -1,0 +1,29 @@
+/* سينمانا TV — تعديلات الويب (Safari) */
+html.web, .web body { overflow: hidden; }
+.web #vbox { width: 100%; height: 100%; }
+.web-touch #view { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.web-touch #view::-webkit-scrollbar, .web-touch .cards::-webkit-scrollbar, .web-touch .chips::-webkit-scrollbar { display: none; }
+.web-touch .cards { overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; scrollbar-width: none; }
+.web-touch .frow .chips, .web-touch .fbar { overflow-x: auto; scrollbar-width: none; }
+.web-touch .card, .web-touch .wide { scroll-snap-align: start; }
+.web #phoneBtn { display: none; }
+.web-touch .f:focus:not(:focus-visible) { box-shadow: none; }
+.web-touch .card:focus:not(:focus-visible) .poster { box-shadow: none; transform: none; }
+.web-touch .vin.on { font-size: 40px; }
+#touchBack { position: fixed; top: 26px; left: 26px; z-index: 30; width: 96px; height: 96px; border-radius: 50%; border: 0; padding: 0;
+  background: #e3262f; color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+#touchBack svg { width: 54px; height: 54px; }
+#touchBack[hidden] { display: none; }
+.tap-seek { position: absolute; top: 0; bottom: 0; width: 38%; display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 800;
+  color: #fff; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; text-shadow: 0 2px 12px #000; }
+.tap-seek.right { right: 0; background: radial-gradient(ellipse at 100% 50%, rgba(255,255,255,.22), transparent 70%); }
+.tap-seek.left { left: 0; background: radial-gradient(ellipse at 0% 50%, rgba(255,255,255,.22), transparent 70%); }
+.tap-seek.on { opacity: 1; }
+.web-touch #seekbar { height: 22px; }
+.web-touch #seekbar::before { content: ''; position: absolute; left: -12px; right: -12px; top: -40px; bottom: -40px; }
+.web-touch #barKnob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+#webKeys { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 35; font: 700 30px system-ui; padding: 22px 40px; border-radius: 18px; border: 0; background: #ffcc55; color: #2a1405; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+#rotateMsg { display: none; }
+html.portrait #rotateMsg { display: flex; position: fixed; inset: 0; z-index: 200; background: #0b141d; color: #fff; flex-direction: column; align-items: center; justify-content: center; gap: 30px; }
+html.portrait #rotateMsg b { font-size: 200px; }
+html.portrait #rotateMsg span { font-size: 70px; font-weight: 800; }

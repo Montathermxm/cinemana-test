@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اختبار سينمانا للآيفون</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#0b141d;color:#e8edf3;font:17px/1.6 -apple-system,system-ui,sans-serif;padding:22px}
+h1{font-size:26px;margin:0 0 6px}
+p.s{color:#9fb0c2;margin:0 0 18px}
+.row{display:flex;align-items:center;gap:12px;background:#121d28;border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.row b{flex:1}
+.st{font-size:15px;color:#9fb0c2;text-align:left;direction:rtl}
+.ok{color:#4ade80}.no{color:#f87171}.mid{color:#fbbf24}
+#verdict{margin-top:18px;padding:18px;border-radius:14px;background:#1a2634;font-size:19px;line-height:1.7}
+button{width:100%;font:inherit;font-weight:700;padding:15px;border:0;border-radius:14px;background:#e3262f;color:#fff;margin-top:14px}
+pre{white-space:pre-wrap;font-size:12px;color:#7d8b99;direction:ltr;text-align:left}
+</style>
+</head>
+<body>
+<h1>🎬 اختبار سينمانا للآيفون</h1>
+<p class="s">افتحها وانت بالبيت على واي فاي إيرثلنك. الاختبار ياخذ ثواني.</p>
+<div id="list"></div>
+<div id="verdict">⏳ جاي أختبر…</div>
+<button id="again">إعادة الاختبار</button>
+<button id="copy" style="background:#24313f">نسخ النتيجة</button>
+<pre id="log"></pre>
+<script>
+{
+  const tests = [
+    { id: 'cin_com', name: 'سينمانا (.com)', url: 'https://cinemana.shabakaty.com/api/android/latestMovies/level/0/itemsPerPage/24/page/0/' },
+    { id: 'cin_cc', name: 'سينمانا (.cc)', url: 'https://cinemana.shabakaty.cc/api/android/latestMovies/level/0/itemsPerPage/24/page/0/' },
+    { id: 'tmdb', name: 'TMDB (الممثلين والتقييمات)', url: 'https://api.themoviedb.org/3/configuration' },
+    { id: 'os', name: 'OpenSubtitles (الترجمة)', url: 'https://api.opensubtitles.com/api/v1/infos/formats' },
+    { id: 'wd', name: 'Wikidata (المسرحيات)', url: 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent('SELECT ?x WHERE { BIND(1 AS ?x) }') }
+  ];
+  const $ = s => document.querySelector(s), out = {}, log = [];
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+  async function check(t) {
+    try {
+      const r = await withTimeout(fetch(t.url, { mode: 'cors' }), 12000);
+      const txt = await r.text();
+      log.push(t.id + ' cors ' + r.status + ' ' + txt.slice(0, 80));
+      return { s: 'ok', msg: 'يشتغل ✓ (' + r.status + ')' , sample: txt };
+    } catch (e) {
+      log.push(t.id + ' cors fail: ' + e.message);
+      try {
+        await withTimeout(fetch(t.url, { mode: 'no-cors' }), 12000);
+        log.push(t.id + ' no-cors reachable');
+        return { s: 'cors', msg: 'السيرفر يوصل، بس يمنع المتصفح (CORS)' };
+      } catch (e2) {
+        log.push(t.id + ' no-cors fail: ' + e2.message);
+        return { s: 'no', msg: 'ما يوصل أصلاً' };
+      }
+    }
+  }
+  async function run() {
+    log.length = 0;
+    $('#list').innerHTML = tests.map(t => '<div class="row" id="r_' + t.id + '"><b>' + t.name + '</b><span class="st">⏳</span></div>').join('');
+    $('#verdict').textContent = '⏳ جاي أختبر…';
+    await Promise.all(tests.map(async t => {
+      const r = await check(t); out[t.id] = r;
+      const el = $('#r_' + t.id + ' .st'); el.textContent = r.msg; el.className = 'st ' + (r.s === 'ok' ? 'ok' : r.s === 'cors' ? 'mid' : 'no');
+    }));
+    // صورة من سينمانا (الصور ما تحتاج CORS)
+    let img = 'ما انفحص';
+    try {
+      const j = JSON.parse((out.cin_com.sample || out.cin_cc.sample || '[]'));
+      const list = Array.isArray(j) ? j : (j.data || j.items || []);
+      const u = list[0] && (list[0].imgMediumThumbObjUrl || list[0].imgObjUrl);
+      if (u) img = await new Promise(res => { const i = new Image(); i.onload = () => res('تطلع ✓'); i.onerror = () => res('ما تطلع ✗'); i.src = u; setTimeout(() => res('ما تطلع (وقت)'), 10000); });
+    } catch (e) { /* */ }
+    log.push('image: ' + img);
+    const cin = out.cin_com.s === 'ok' || out.cin_cc.s === 'ok', cinReach = cin || out.cin_com.s === 'cors' || out.cin_cc.s === 'cors';
+    let v;
+    if (cin) v = '🎉 <b>سينمانا تسمح!</b> نكدر نسوي التطبيق كموقع يشتغل من Safari بدون أي جهاز سيرفر بالبيت.' + (out.os.s !== 'ok' ? '<br>بس الترجمة من OpenSubtitles تحتاج حل صغير.' : '');
+    else if (cinReach) v = '🟡 <b>سينمانا توصل بس تمنع المتصفح.</b> نحتاج جهاز بالبيت يكون سيرفر (موبايل قديم، التابلت، التلفزيون أو حاسبة).';
+    else v = '🔴 <b>سينمانا ما توصل من هنا.</b> تأكد إنك على واي فاي إيرثلنك بالبيت مو على بيانات الموبايل، وعيد الاختبار.';
+    $('#verdict').innerHTML = v + '<br><small>صور سينمانا: ' + img + '</small>';
+    $('#log').textContent = navigator.userAgent + '\n' + log.join('\n');
+  }
+  $('#again').addEventListener('click', run);
+  $('#copy').addEventListener('click', () => {
+    const t = tests.map(x => x.name + ': ' + (out[x.id] ? out[x.id].msg : '?')).join('\n') + '\n' + $('#log').textContent;
+    try { navigator.clipboard.writeText(t); $('#copy').textContent = 'تم النسخ ✓'; } catch (e) { /* */ }
+  });
+  run();
+}
+</script>
+</body>
+</html>

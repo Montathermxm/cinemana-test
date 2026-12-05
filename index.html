@@ -2,91 +2,89 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>اختبار سينمانا للآيفون</title>
-<style>
-:root{color-scheme:dark}
-body{margin:0;background:#0b141d;color:#e8edf3;font:17px/1.6 -apple-system,system-ui,sans-serif;padding:22px}
-h1{font-size:26px;margin:0 0 6px}
-p.s{color:#9fb0c2;margin:0 0 18px}
-.row{display:flex;align-items:center;gap:12px;background:#121d28;border-radius:14px;padding:14px 16px;margin-bottom:10px}
-.row b{flex:1}
-.st{font-size:15px;color:#9fb0c2;text-align:left;direction:rtl}
-.ok{color:#4ade80}.no{color:#f87171}.mid{color:#fbbf24}
-#verdict{margin-top:18px;padding:18px;border-radius:14px;background:#1a2634;font-size:19px;line-height:1.7}
-button{width:100%;font:inherit;font-weight:700;padding:15px;border:0;border-radius:14px;background:#e3262f;color:#fff;margin-top:14px}
-pre{white-space:pre-wrap;font-size:12px;color:#7d8b99;direction:ltr;text-align:left}
-</style>
+<meta name="viewport" content="width=1920, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="سينمانا">
+<meta name="theme-color" content="#0b141d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<title>سينمانا TV</title>
+<link rel="preconnect" href="https://cinemana.shabakaty.com">
+<link rel="preconnect" href="https://cinemana.shabakaty.cc">
+<link rel="preconnect" href="https://api.themoviedb.org">
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="web.css">
 </head>
 <body>
-<h1>🎬 اختبار سينمانا للآيفون</h1>
-<p class="s">افتحها وانت بالبيت على واي فاي إيرثلنك. الاختبار ياخذ ثواني.</p>
-<div id="list"></div>
-<div id="verdict">⏳ جاي أختبر…</div>
-<button id="again">إعادة الاختبار</button>
-<button id="copy" style="background:#24313f">نسخ النتيجة</button>
-<pre id="log"></pre>
-<script>
-{
-  const tests = [
-    { id: 'cin_com', name: 'سينمانا (.com)', url: 'https://cinemana.shabakaty.com/api/android/latestMovies/level/0/itemsPerPage/24/page/0/' },
-    { id: 'cin_cc', name: 'سينمانا (.cc)', url: 'https://cinemana.shabakaty.cc/api/android/latestMovies/level/0/itemsPerPage/24/page/0/' },
-    { id: 'tmdb', name: 'TMDB (الممثلين والتقييمات)', url: 'https://api.themoviedb.org/3/configuration' },
-    { id: 'os', name: 'OpenSubtitles (الترجمة)', url: 'https://api.opensubtitles.com/api/v1/infos/formats' },
-    { id: 'wd', name: 'Wikidata (المسرحيات)', url: 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent('SELECT ?x WHERE { BIND(1 AS ?x) }') }
-  ];
-  const $ = s => document.querySelector(s), out = {}, log = [];
-  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
-  async function check(t) {
-    try {
-      const r = await withTimeout(fetch(t.url, { mode: 'cors' }), 12000);
-      const txt = await r.text();
-      log.push(t.id + ' cors ' + r.status + ' ' + txt.slice(0, 80));
-      return { s: 'ok', msg: 'يشتغل ✓ (' + r.status + ')' , sample: txt };
-    } catch (e) {
-      log.push(t.id + ' cors fail: ' + e.message);
-      try {
-        await withTimeout(fetch(t.url, { mode: 'no-cors' }), 12000);
-        log.push(t.id + ' no-cors reachable');
-        return { s: 'cors', msg: 'السيرفر يوصل، بس يمنع المتصفح (CORS)' };
-      } catch (e2) {
-        log.push(t.id + ' no-cors fail: ' + e2.message);
-        return { s: 'no', msg: 'ما يوصل أصلاً' };
-      }
-    }
-  }
-  async function run() {
-    log.length = 0;
-    $('#list').innerHTML = tests.map(t => '<div class="row" id="r_' + t.id + '"><b>' + t.name + '</b><span class="st">⏳</span></div>').join('');
-    $('#verdict').textContent = '⏳ جاي أختبر…';
-    await Promise.all(tests.map(async t => {
-      const r = await check(t); out[t.id] = r;
-      const el = $('#r_' + t.id + ' .st'); el.textContent = r.msg; el.className = 'st ' + (r.s === 'ok' ? 'ok' : r.s === 'cors' ? 'mid' : 'no');
-    }));
-    // صورة من سينمانا (الصور ما تحتاج CORS)
-    let img = 'ما انفحص';
-    try {
-      const j = JSON.parse((out.cin_com.sample || out.cin_cc.sample || '[]'));
-      const list = Array.isArray(j) ? j : (j.data || j.items || []);
-      const u = list[0] && (list[0].imgMediumThumbObjUrl || list[0].imgObjUrl);
-      if (u) img = await new Promise(res => { const i = new Image(); i.onload = () => res('تطلع ✓'); i.onerror = () => res('ما تطلع ✗'); i.src = u; setTimeout(() => res('ما تطلع (وقت)'), 10000); });
-    } catch (e) { /* */ }
-    log.push('image: ' + img);
-    const cin = out.cin_com.s === 'ok' || out.cin_cc.s === 'ok', cinReach = cin || out.cin_com.s === 'cors' || out.cin_cc.s === 'cors';
-    let v;
-    if (cin) v = '🎉 <b>سينمانا تسمح!</b> نكدر نسوي التطبيق كموقع يشتغل من Safari بدون أي جهاز سيرفر بالبيت.' + (out.os.s !== 'ok' ? '<br>بس الترجمة من OpenSubtitles تحتاج حل صغير.' : '');
-    else if (cinReach) v = '🟡 <b>سينمانا توصل بس تمنع المتصفح.</b> نحتاج جهاز بالبيت يكون سيرفر (موبايل قديم، التابلت، التلفزيون أو حاسبة).';
-    else v = '🔴 <b>سينمانا ما توصل من هنا.</b> تأكد إنك على واي فاي إيرثلنك بالبيت مو على بيانات الموبايل، وعيد الاختبار.';
-    $('#verdict').innerHTML = v + '<br><small>صور سينمانا: ' + img + '</small>';
-    $('#log').textContent = navigator.userAgent + '\n' + log.join('\n');
-  }
-  $('#again').addEventListener('click', run);
-  $('#copy').addEventListener('click', () => {
-    const t = tests.map(x => x.name + ': ' + (out[x.id] ? out[x.id].msg : '?')).join('\n') + '\n' + $('#log').textContent;
-    try { navigator.clipboard.writeText(t); $('#copy').textContent = 'تم النسخ ✓'; } catch (e) { /* */ }
-  });
-  run();
-}
-</script>
+  <div id="splash">
+    <div class="sp-glow"></div>
+    <div class="sp-logo"><div class="sp-strip"><svg viewBox="0 0 520 200"><defs><linearGradient id="spGold2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c9"/><stop offset=".5" stop-color="#ffcc55"/><stop offset="1" stop-color="#d98b1c"/></linearGradient></defs><path d="M0 40 C 140 140, 260 100, 520 160" fill="none" stroke="url(#spGold2)" stroke-width="110"/><path d="M0 40 C 140 140, 260 100, 520 160" fill="none" stroke="#2a1405" stroke-width="18" stroke-dasharray="22 20" transform="translate(0 -34)" opacity=".85"/><path d="M0 40 C 140 140, 260 100, 520 160" fill="none" stroke="#2a1405" stroke-width="18" stroke-dasharray="22 20" transform="translate(0 34)" opacity=".85"/><path d="M0 40 C 140 140, 260 100, 520 160" fill="none" stroke="#7a3d08" stroke-opacity=".55" stroke-width="34" stroke-dasharray="70 14"/></svg></div><div class="sp-reel"><svg viewBox="-330 -330 660 660"><defs><linearGradient id="spRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6a55"/><stop offset=".45" stop-color="#e3262f"/><stop offset="1" stop-color="#7d0c1e"/></linearGradient></defs><circle r="320" fill="url(#spRing)"/><circle r="320" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="8"/><circle r="282" fill="none" stroke="#5c0815" stroke-opacity=".45" stroke-width="6"/><g fill="#13060b"><circle cy="-178" r="76"/><circle cy="-178" r="76" transform="rotate(72)"/><circle cy="-178" r="76" transform="rotate(144)"/><circle cy="-178" r="76" transform="rotate(216)"/><circle cy="-178" r="76" transform="rotate(288)"/></g><circle r="84" fill="#13060b"/></svg><i class="sp-shine"></i></div><div class="sp-play"><svg viewBox="-80 -80 160 160"><defs><linearGradient id="spGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c9"/><stop offset=".5" stop-color="#ffcc55"/><stop offset="1" stop-color="#d98b1c"/></linearGradient></defs><circle r="78" fill="url(#spGold)"/><path d="M-22 -38 L40 0 L-22 38 Z" fill="#3a0d14"/></svg></div></div>
+    <div class="sp-title">سينمانا</div>
+    <div class="sp-tv">TV</div>
+    <div class="sp-line"></div>
+    <div class="sp-credit">تصميم <em>منتظر</em> &amp; <em dir="ltr">Claude</em></div>
+  </div>
+  <aside id="side">
+    <div class="brand"><span class="b1"><svg viewBox="-330 -330 660 660"><circle r="320" fill="#e3262f"/><g fill="#13060b"><circle cy="-178" r="76"/><circle cy="-178" r="76" transform="rotate(72)"/><circle cy="-178" r="76" transform="rotate(144)"/><circle cy="-178" r="76" transform="rotate(216)"/><circle cy="-178" r="76" transform="rotate(288)"/></g><circle r="84" fill="#ffcc55"/><path d="M-22 -38 L40 0 L-22 38 Z" fill="#3a0d14"/></svg></span><span class="b2">سينمانا</span></div>
+    <nav id="menu-nav">
+      <button class="f nav" data-tab="search"><i class="ic ic-search"></i><span>بحث</span></button>
+      <button class="f nav" data-tab="home"><i class="ic ic-home"></i><span>الرئيسية</span></button>
+      <button class="f nav" data-tab="new"><i class="ic ic-new"></i><span>الإصدارات الجديدة</span></button>
+      <button class="f nav" data-tab="movies"><i class="ic ic-movie"></i><span>الأفلام</span></button>
+      <button class="f nav" data-tab="series"><i class="ic ic-series"></i><span>المسلسلات</span></button>
+      <button class="f nav" data-tab="anime"><i class="ic ic-anime"></i><span>انمي</span></button>
+      <button class="f nav" data-tab="mylist"><i class="ic ic-list"></i><span>قائمتي</span></button>
+      <button class="f nav" data-tab="continue"><i class="ic ic-history"></i><span>تابع المشاهدة</span></button>
+      <button class="f nav" data-tab="pick"><i class="ic ic-dice"></i><span>شنو أشوف؟</span></button>
+      <button class="f nav" data-tab="discover"><i class="ic ic-spark"></i><span>اكتشف</span></button>
+      <button class="f nav" data-tab="actors"><i class="ic ic-actor"></i><span>الممثلين</span></button>
+      <button class="f nav" data-tab="plays"><i class="ic ic-masks"></i><span>المسرحيات</span></button>
+      <button class="f nav" data-tab="ramadan" hidden><i class="ic ic-moon"></i><span>رمضان</span></button>
+      <button class="f nav" data-tab="stats"><i class="ic ic-stats"></i><span>إحصائياتي</span></button>
+      <button class="f nav" data-tab="settings"><i class="ic ic-settings"></i><span>الإعدادات</span></button>
+      <button class="f nav who-nav" data-tab="who"><i class="pav-mini">أ</i><span>أنا</span></button>
+    </nav>
+  </aside>
+
+  <main id="view"></main>
+
+  <section id="player" hidden>
+    <div id="vbox"><video id="video" preload="auto"></video></div>
+    <div id="subs"></div>
+    <div id="osd">
+      <div id="osdTitle"></div>
+      <div class="f bar" id="seekbar" tabindex="0"><div id="barBuf"></div><div id="barFill"></div><div id="barKnob"></div><div id="seektip" hidden></div></div>
+      <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+      <div class="ctrls">
+        <button class="f pc" data-act="back10">⏪ ١٠ ثواني</button>
+        <button class="f pc" data-act="play" id="btnPlay">⏸ إيقاف</button>
+        <button class="f pc" data-act="fwd10">١٠ ثواني ⏩</button>
+        <button class="f pc" data-act="quality" id="btnQ">الجودة</button>
+        <button class="f pc" data-act="subs" id="btnS">الترجمة</button>
+        <button class="f pc" data-act="fit">حجم الصورة</button>
+        <button class="f pc" data-act="speed">السرعة</button>
+        <button class="f pc" data-act="server">السيرفر</button>
+        <button class="f pc" data-act="skip" id="btnSkip" hidden>تخطي المقدمة ⏩</button>
+        <button class="f pc" data-act="prev" id="btnPrev" hidden>⏮ الحلقة السابقة</button>
+        <button class="f pc" data-act="eps" id="btnEps" hidden>☰ الحلقات</button>
+        <button class="f pc" data-act="next" id="btnNext" hidden>الحلقة التالية ⏭</button>
+      </div>
+    </div>
+    <button class="f" id="skipIntro" hidden>تخطي المقدمة ⏩</button>
+    <div id="nextCard" hidden><div class="nc-t"><span id="nextLbl">الحلقة التالية</span> خلال <b id="nextCount">10</b></div>
+      <button class="f" id="nextGo">▶ شغّل الآن</button><button class="f" id="nextCancel">إلغاء</button></div>
+    <div id="menu" hidden></div>
+    <div id="spinner" hidden></div>
+  </section>
+
+  <div id="pick" hidden></div>
+  <div id="trailer" hidden></div>
+  <div id="saver" hidden></div>
+  <div id="toast" hidden></div>
+  <script src="web.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
