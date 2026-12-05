@@ -10,7 +10,8 @@
       var o = JSON.parse(decodeURIComponent(escape(atob(String(code).trim()))));
       if (o.t) localStorage.setItem('tmdbKey', JSON.stringify(o.t));
       if (o.o) localStorage.setItem('osKey', JSON.stringify(o.o));
-      return !!(o.t || o.o);
+      if (o.p) localStorage.setItem('osProxy', JSON.stringify(o.p));   // وسيط الترجمة (رابط Worker)
+      return !!(o.t || o.o || o.p);
     } catch (e) { return false; }
   }
   try {

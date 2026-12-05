@@ -3299,7 +3299,15 @@
   }
   // نجرب طلب عادي، وإذا انمنع (تعذر الاتصال) نحوّله للخدمة
   var osUseSvc = false;
+  // الآيفون/الآيباد: OpenSubtitles يرفض طلبات المتصفح، فنمرّرها على وسيط المستخدم (Cloudflare Worker) إذا محفوظ
+  function osProxy() { return String(store('osProxy') || '').replace(/\/+$/, ''); }
+  function viaProxy(url) {
+    var px = osProxy(); if (!px || window.PalmServiceBridge) return url;
+    if (url.indexOf(OS) === 0) return px + '/api/v1/' + url.slice(OS.length);
+    return px + '/dl?u=' + encodeURIComponent(url);
+  }
   function osReq(method, url, body, headers, type) {
+    url = viaProxy(url);
     if (osUseSvc) return svcReq(method, url, body, headers, type === 'arraybuffer');
     return req(method, url, body, headers, type).catch(function (e) {
       if (e.status) throw e;
