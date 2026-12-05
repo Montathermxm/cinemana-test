@@ -24,6 +24,8 @@
     var m = location.hash.match(/[#&]k=([^&]+)/);
     if (m && saveCode(m[1])) history.replaceState(null, '', location.pathname + location.search);
   } catch (e) { /* */ }
+  // وسيط الترجمة (Cloudflare Worker مال المستخدم، بطلبه 5/12): مو مفتاح، ويقبل بس طلبات من هذا الموقع
+  try { if (!localStorage.getItem('osProxy')) localStorage.setItem('osProxy', JSON.stringify('https://cinemana-subs.mxm-mxm-id.workers.dev')); } catch (e) { /* */ }
   window.__webSetup = function () {
     var c = prompt('الصق رمز الإعداد اللي وصلك (مرة وحدة بس)');
     if (c && saveCode(c)) location.reload(); else if (c) alert('الرمز مو صحيح');
