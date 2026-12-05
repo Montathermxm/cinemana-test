@@ -43,14 +43,25 @@
     document.documentElement.style.height = document.body.style.height = VH + 'px';
     var R = document.documentElement.classList;
     R.toggle('port', port); R.toggle('land', phone && !port); R.toggle('phone', phone); R.toggle('tab', tab);
-    var vb = document.getElementById('vbox'), ps = window.__playerSize();
-    if (vb) { vb.style.width = ps.w + 'px'; vb.style.height = ps.h + 'px'; }
-    var pl = document.getElementById('player');
-    if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; pl.style.top = port ? INS + 'px' : ''; }
+    document.documentElement.style.setProperty('--ins', INS + 'px');
+    var vb = document.getElementById('vbox'), pl = document.getElementById('player');
+    if (port) {   // مدوّر: الحجم من CSS (الشاشة الظاهرة فعلاً) مو من الحساب
+      if (pl) { pl.style.width = pl.style.height = pl.style.top = ''; }
+      if (vb) { vb.style.width = vb.style.height = ''; }
+    } else {
+      var ps = window.__playerSize();
+      if (vb) { vb.style.width = ps.w + 'px'; vb.style.height = ps.h + 'px'; }
+      if (pl) { pl.style.width = ps.w + 'px'; pl.style.height = ps.h + 'px'; pl.style.top = ''; }
+    }
     if (pl && !pl.hidden) window.dispatchEvent(new Event('resize-player'));
   }
   // المشغل دائماً بالعرض: إذا الموبايل واقف ندوّره 90° (Safari ما يسمح للموقع يدوّر الموبايل نفسه)
-  window.__playerSize = function () { return port ? { w: VH - INS, h: VW } : { w: VW, h: VH }; };
+  window.__playerSize = function () {
+    if (!port) return { w: VW, h: VH };
+    var pl = document.getElementById('player'), r = pl && !pl.hidden && pl.getBoundingClientRect();
+    if (r && r.width > 50 && r.height > 50) return { w: Math.round(r.height), h: Math.round(r.width) };   // نقيس المشغل المدوّر نفسه
+    return { w: VH - INS, h: VW };
+  };
   window.__rotated = function () { return port; };
   window.__fireKey = function (k) {
     var e = document.createEvent('Event'); e.initEvent('keydown', true, true);
