@@ -3293,7 +3293,7 @@
         for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         ok(u8.buffer);
       });
-      if (!called) bad(new Error('الخدمة تشتغل بس على التلفزيون'));
+      if (!called) { var hh = (String(url).match(/^https?:\/\/([^\/]+)/) || [])[1] || ''; bad(new Error('موقع الترجمة (' + hh + ') منع الطلب من هذا الجهاز')); }   // بالمتصفح/الأندرويد ماكو خدمة التلفزيون
       setTimeout(function () { if (!done) { done = true; bad(new Error('الخدمة ما ردت')); } }, 30000);
     });
   }
@@ -3303,6 +3303,7 @@
     if (osUseSvc) return svcReq(method, url, body, headers, type === 'arraybuffer');
     return req(method, url, body, headers, type).catch(function (e) {
       if (e.status) throw e;
+      if (!window.PalmServiceBridge) { var hh = (String(url).match(/^https?:\/\/([^\/]+)/) || [])[1] || ''; throw new Error('موقع الترجمة (' + hh + ') منع الطلب من هذا الجهاز'); }   // مو تلفزيون: ماكو خدمة نحوّل عليها
       osUseSvc = true;
       return svcReq(method, url, body, headers, type === 'arraybuffer');
     });
@@ -3381,9 +3382,9 @@
           sub.cues = parseCues(decodeText(r.buf));
           P.subs.push(sub); P.sub = sub; P.cues = sub.cues;
           toast('✅ اشتغلت الترجمة' + (r.left != null ? ' — باقي لك ' + r.left + ' تنزيل اليوم' : '') + '. إذا ما مضبوطة استخدم الزر الأصفر والأزرق', 6000);
-        }).catch(function (e) { toast('❌ ما زبط التنزيل: ' + (e.status === 406 || e.status === 429 ? 'خلص حد التنزيل اليومي' : e.message), 6000); });
+        }).catch(function (e) { plog('ترجمة: تنزيل فشل', { to: String(e.status || e.message).slice(0, 70) }); toast('❌ ما زبط التنزيل: ' + (e.status === 406 || e.status === 429 ? 'خلص حد التنزيل اليومي' : e.message), 6000); });
       });
-    }).catch(function (e) { toast('❌ ' + (e.status === 401 || e.status === 403 ? 'مفتاح OpenSubtitles غلط' : e.message), 6000); });
+    }).catch(function (e) { plog('ترجمة: بحث فشل', { to: String(e.status || e.message).slice(0, 70) }); toast('❌ ' + (e.status === 401 || e.status === 403 ? 'مفتاح OpenSubtitles غلط' : e.message), 6000); });
   }
   function renderOsKey() {
     var k = store('osKey') || '', caps = false;
