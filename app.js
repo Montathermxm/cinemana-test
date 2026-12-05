@@ -1307,7 +1307,7 @@
       Object.keys(base).forEach(function (k) { if ((!it[k] || (Array.isArray(it[k]) && !it[k].length)) && base[k]) it[k] = base[k]; });
       it.raw = raw || {}; it.series = isSeries || it.series; cache[nb] = it;
       clearNew(nb);
-      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
+      if (!it.series) { api('transcoddedFiles/id/' + nb, 10 * 60e3).then(warmVideo).catch(function () {}); api('translationFiles/id/' + nb, 10 * 60e3).catch(function () {}); }
       var resume = resumePos(nb);
       var meta = (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + (it.year ? '<span>' + esc(it.year) + '</span>' : '') +
         '<span>' + (it.series ? 'مسلسل' : 'فلم') + '</span>' + (it.raw.duration ? '<span>' + esc(it.raw.duration) + '</span>' : '');
@@ -3544,20 +3544,38 @@
       var files = asList(r).filter(function (x) { return x && x.videoUrl; });
       w('ملفات: ' + files.map(function (f) { return f.resolution; }).join(', '));
       var seq = Promise.resolve();
-      files.slice(0, 3).forEach(function (f) {
+      // نجرب بعنصر فيديو حقيقي (مثل المشغل بالضبط، وما يحتاج CORS مثل XHR): وقت أول معلومات، وأول صورة، والقفز لنص الفلم (مثل الإكمال)
+      var pick = files.filter(function (f) { var n = resNum(f); return n >= 360 && n <= 720; });
+      if (!pick.length) pick = files.slice(0, 2);
+      pick.forEach(function (f) {
         ['com', 'cc'].forEach(function (t) {
           seq = seq.then(function () {
             return new Promise(function (ok) {
-              var r2 = new XMLHttpRequest(); r2.open('GET', host(f.videoUrl, t), true); r2.setRequestHeader('Range', 'bytes=0-15');
-              r2.responseType = 'arraybuffer'; r2.timeout = 15000;
-              r2.onload = function () {
-                var b = new Uint8Array(r2.response || []), txt = '';
-                for (var i = 0; i < Math.min(b.length, 90); i++) txt += (b[i] >= 32 && b[i] < 127) ? String.fromCharCode(b[i]) : '.';
-                w(f.resolution + ' .' + t + ': HTTP ' + r2.status + ' ' + r2.getResponseHeader('Content-Type') + ' ' + txt.replace(/\s+/g, ' ')); ok();
+              var v = document.createElement('video'), t0 = Date.now(), res = [], fin = false, step = 'meta';
+              v.muted = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+              v.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:0.01;pointer-events:none';
+              var end = function (why) {
+                if (fin) return; fin = true; clearTimeout(to);
+                if (why) res.push(why);
+                w(resLabel(f) + ' .' + t + ': ' + res.join('، '));
+                try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+                if (v.parentNode) v.parentNode.removeChild(v); ok();
               };
-              r2.onerror = function () { w(f.resolution + ' .' + t + ': network error'); ok(); };
-              r2.ontimeout = function () { w(f.resolution + ' .' + t + ': timeout'); ok(); };
-              r2.send();
+              var to = setTimeout(function () { end('⛔ ما وصل (' + step + ') خلال 20 ثانية'); }, 20000);
+              v.addEventListener('loadedmetadata', function () {
+                res.push('معلومات ' + ((Date.now() - t0) / 1000).toFixed(1) + 'ث');
+                step = 'صورة'; var p = v.play(); if (p && p.catch) p.catch(function (e) { res.push('play: ' + e.name); });
+              });
+              v.addEventListener('playing', function () {
+                if (step !== 'صورة') return;
+                res.push('أول صورة ' + ((Date.now() - t0) / 1000).toFixed(1) + 'ث');
+                step = 'قفز'; var t1 = Date.now();
+                v.addEventListener('playing', function () { if (step === 'قفز') { res.push('بعد القفز ' + ((Date.now() - t1) / 1000).toFixed(1) + 'ث'); end(); } });
+                v.currentTime = Math.min((v.duration || 0) * 0.4, 2400);
+              });
+              v.addEventListener('error', function () { end('خطأ ' + (v.error ? v.error.code : '?')); });
+              document.body.appendChild(v);
+              v.src = host(f.videoUrl, t); v.load();
             });
           });
         });
@@ -3811,6 +3829,7 @@
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
     var playTok = P.tok = (P.tok || 0) + 1;
+    P.started = false; P.fastTried = 0;
     // الفيديو يبدي أول ما توصل الملفات، والترجمة تنربط من توصل (قبل جان ينتظرها)
     subsP.then(function (subs) {
       if (P.tok !== playTok) return;
@@ -3837,6 +3856,14 @@
       toast(e.message || 'تعذر التشغيل', 4000);
       closePlayer();
     });
+  }
+  // نفتح الاتصال بسيرفر الفيديو من قبل (DNS + TLS) حتى التشغيل يبدي أسرع
+  var warmed = {};
+  function warmVideo(r) {
+    var f = asList(r).filter(function (x) { return x && x.videoUrl; })[0]; if (!f) return;
+    var m = String(host(f.videoUrl)).match(/^https?:\/\/[^\/]+/); if (!m || warmed[m[0]]) return;
+    warmed[m[0]] = 1;
+    var l = document.createElement('link'); l.rel = 'preconnect'; l.href = m[0]; document.head.appendChild(l);
   }
   function load(url, t, keepTried) {
     var v = P.v;
@@ -4067,13 +4094,15 @@
     if (sec % 15 === 0 && sec !== P.lastSaveS) { P.lastSaveS = sec; savePos(); }   // مرة وحدة كل 15 ثانية (timeupdate يجي 4 مرات بالثانية)
   });
   var stallT = 0;
+  // أول تشغيل: إذا الفيديو ما بدا خلال 8 ثواني نجرب السيرفر الثاني مرة وحدة (قبل جان 20). بعدها 20 ثانية مثل قبل
   function armStall() {
     clearTimeout(stallT);
-    stallT = setTimeout(function () { if (!P.el.hidden && P.v.src) recover('stall'); }, 20000);
+    var fast = !P.started && !P.fastTried;
+    stallT = setTimeout(function () { if (P.el.hidden || !P.v.src) return; if (fast) P.fastTried = 1; recover('stall'); }, fast ? 8000 : 20000);
   }
   P.v.addEventListener('waiting', function () { $('#spinner').hidden = false; armStall(); netStall(); });
   P.v.addEventListener('loadstart', armStall);
-  P.v.addEventListener('playing', function () { clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
+  P.v.addEventListener('playing', function () { P.started = true; clearTimeout(stallT); $('#spinner').hidden = true; $('#btnPlay').textContent = '⏸ إيقاف'; });
   P.v.addEventListener('pause', function () { clearTimeout(stallT); $('#btnPlay').textContent = '▶ تشغيل'; if (!P.el.hidden) showOSD(); });
   P.v.addEventListener('ended', function () { store('pos:' + (P.item && P.item.nb), 1); hideNextCard(); if (P.next) playNext(); else closePlayer(); });
 
