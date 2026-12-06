@@ -1582,6 +1582,7 @@
     var c = (it.cats || []).concat(((it.raw && it.raw.categories) || []).map(function (x) { return x.ar_title || x.en_title || ''; }));
     var tr = tmRec(it), g = (tr && tr.g) || [];
     if (g.some(function (x) { return x === 27 || x === 80 || x === 53 || x === 10752; })) return false;   // TMDB: رعب، جريمة، إثارة، حرب
+    if (tr && tr.a != null && tr.a >= 16) return false;   // التصنيف العمري للكبار
     if (c.some(function (x) { return KIDS_BAD.test(x); })) return false;
     return c.some(function (x) { return /رسوم|انمي|عائل|أطفال|اطفال|Animation|Family|Kids/i.test(x); }) || g.indexOf(16) >= 0 || g.indexOf(10751) >= 0 || g.indexOf(10762) >= 0;
   }
@@ -1594,10 +1595,18 @@
       var html = '<div class="kids-hero">🧸 أهلاً ' + esc(profile().name) + '</div>';
       var cw = cwList(); if (cw.length) html += rowHTML('كمّل مشاهدة', cw.map(cwItem), 'continue');
       var ml = myList(); if (ml.length) html += rowHTML('قائمتي', ml, 'mylist');
+      var ix = kidsColAdd(r[0]), cols = Object.keys(ix).sort(function (a, b) { return ix[b].at - ix[a].at; });
+      if (cols.length) html += '<div class="row"><div class="row-h"><h2>🎞️ سلاسل: شوف الأجزاء بالترتيب</h2></div><div class="cards">' + cols.map(function (k) {
+        var o = ix[k];
+        return '<button class="f card colc" data-col="' + esc(k) + '" data-ct="' + esc(seriesBase(o.title) || o.title) + '"><div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(o.thumb)) + '" onerror="__imgErr(this)"><span class="badge">سلسلة</span></div>' +
+          '<div class="t">' + esc(seriesBase(o.title) || o.title) + '</div><div class="m"><span class="c">كل الأجزاء ‹</span></div></button>';
+      }).join('') + '</div></div>';
       if (r[0].length) html += rowHTML('🎈 أفلام كرتون', r[0], LOAD.kids(1));
       if (r[1].length) html += rowHTML('📺 مسلسلات كرتون', r[1], LOAD.kids(2));
       view.innerHTML = html + '<div style="height:80px"></div>';
-      bindCards(); focus($('.card', view)); if (window.__homeReady) window.__homeReady();
+      bindCards();
+      $$('.colc', view).forEach(function (c) { c.onclick = function () { var col = c.getAttribute('data-col'), t = c.getAttribute('data-ct'); go(function () { renderColPage(col, t); }); }; });
+      focus($('.card', view)); if (window.__homeReady) window.__homeReady();
     });
   }
 
@@ -2235,6 +2244,7 @@
     if (it.series) return;
     tmMatchItem(it).then(function (r) {
       if (current !== me) return;
+      if (r && r.col && isKids()) kidsColAdd([it]);
       if (r && r.col) tmCollection(it, r, me).then(function (ok) { if (!ok && current === me) nameCollection(it, me); });
       else nameCollection(it, me);
     });
@@ -2273,14 +2283,75 @@
       });
     }).catch(function () { return false; });
   }
+  // 🎞️ صفحة سلسلة: كل الأجزاء بالترتيب (الجزء 1، 2، 3…). تنجاب بس من تنفتح
+  function partCards(parts, found) {
+    var today = new Date().toISOString().slice(0, 10);
+    return parts.map(function (pt, i) {
+      var x = found[i], tag = '<span class="part-n">' + (i + 1) + '</span>';
+      if (x) return cardHTML(x, tag);
+      var soon = pt.release_date > today;
+      return '<button class="f card missing" data-tmissing="' + (soon ? 'soon' : '1') + '"><div class="poster">' +
+        (pt.poster_path ? '<img loading="lazy" decoding="async" src="' + esc(tmImg(pt.poster_path)) + '" onerror="this.style.visibility=\'hidden\'">' : '') + tag + '</div>' +
+        '<div class="t">' + esc(pt.title || pt.original_title) + '</div><div class="m"><span class="c">' +
+        (soon ? '🗓️ ينزل ' + pt.release_date : 'مو موجود بسينمانا' + (tmYear(pt) ? '، ' + tmYear(pt) : '')) + '</span></div></button>';
+    }).join('');
+  }
+  function bindMissing(box) {
+    $$('[data-tmissing]', box).forEach(function (b) {
+      b.onclick = function () { toast(b.getAttribute('data-tmissing') === 'soon' ? 'هذا الجزء بعده ما نازل' : 'هذا الجزء مو موجود بسينمانا حالياً', 3000); };
+    });
+  }
+  function renderColPage(col, title) {
+    var me = current;
+    view.innerHTML = '<div class="page"><div class="page-title">🎞️ ' + esc(title || 'السلسلة') + '</div><div class="msg">جاري تحميل الأجزاء…</div></div>';
+    tmdb('collection/' + col, { language: 'ar' }, 7 * 864e5).then(function (c) {
+      var parts = (c.parts || []).filter(function (x) { return x.release_date; })
+        .sort(function (a, b) { return a.release_date < b.release_date ? -1 : a.release_date > b.release_date ? 1 : 0; });
+      return pool(parts.map(function (pt) { return function () { return tmToCinemana(pt, 'movie'); }; }), 4).then(function (found) {
+        if (current !== me) return;
+        var have = found.filter(Boolean).length;
+        view.innerHTML = '<div class="page"><div class="page-title">🎞️ ' + esc(c.name || title || 'السلسلة') + ' <small class="part-of">' + parts.length + ' أجزاء، موجود ' + have + '</small></div>' +
+          '<div class="grid" id="g">' + partCards(parts, found) + '</div><div class="tm-credit">معلومات السلسلة من TMDB</div></div>';
+        bindCards(); bindMissing(view); focus($('.card', view));
+      });
+    }).catch(function (e) { if (current === me) { view.innerHTML = errorBox(e); bindRetry(); } });
+  }
+  // فهرس سلاسل الأطفال (محفوظ، حده 40): من الأفلام اللي انطابقت ويا TMDB وطلع إلها سلسلة
+  function kidsColAdd(items) {
+    var ix = store('kidsCols') || {}, ch = false;
+    items.forEach(function (it) {
+      var r = tmRec(it); if (!r || !r.col || it.series || !kidsOk(it)) return;
+      var o = ix[r.col];
+      if (!o || (+it.year || 9999) < (+o.year || 9999)) { ix[r.col] = { nb: it.nb, title: it.title, thumb: it.thumb || it.img, year: it.year, at: Date.now() }; ch = true; }
+    });
+    var ks = Object.keys(ix);
+    if (ks.length > 40) { ks.sort(function (a, b) { return ix[a].at - ix[b].at; }).slice(0, ks.length - 40).forEach(function (k) { delete ix[k]; }); ch = true; }
+    if (ch) store('kidsCols', ix);
+    return ix;
+  }
   // معلومات TMDB بصفحة التفاصيل: التقييم وعدد المصوتين، البلد، والتصنيف إذا سينمانا ما عطته
   /* ---- حالة المسلسل يم اسمه: مستمر / مكتمل / انلغى، وهل سينمانا نزلت كل الحلقات ----
      طلب واحد بس بصفحة التفاصيل (ونفس الطلب اللي تسويه المطابقة، فغالباً من الذاكرة) */
   var TM_ST = { 'Returning Series': ['on', '🟢 مستمر، اكو حلقات جاية'], 'In Production': ['on', '🟡 قيد الإنتاج'], Planned: ['on', '🟡 قيد الإنتاج'],
     Pilot: ['on', '🟡 قيد الإنتاج'], Ended: ['done', '✅ مكتمل، ما بيه مواسم جديدة'], Canceled: ['off', '⛔ انلغى، ما راح يكمل'] };
+  // تفاصيل العمل من TMDB ويا التصنيف العمري بنفس الطلب (المطابقة والحالة يستخدمونه، فطلب واحد بس)
+  function tmFull(t, id) { return tmdb(t + '/' + id, { language: 'ar', append_to_response: t === 'tv' ? 'content_ratings' : 'release_dates' }, 7 * 864e5); }
+  // العمر: 0 = لكل الأعمار، وإلا أقل عمر. نفضّل التصنيف الأمريكي، وإذا ماكو أي بلد بيه رقم
+  var AGE_US = { G: 0, PG: 7, 'PG-13': 13, R: 17, 'NC-17': 18, 'TV-Y': 0, 'TV-Y7': 7, 'TV-G': 0, 'TV-PG': 7, 'TV-14': 14, 'TV-MA': 17, U: 0, UC: 0 };
+  function tmAge(d, t) {
+    var list = [];
+    if (t === 'tv') ((d.content_ratings || {}).results || []).forEach(function (x) { list.push({ c: x.iso_3166_1, r: x.rating }); });
+    else ((d.release_dates || {}).results || []).forEach(function (x) { (x.release_dates || []).forEach(function (y) { if (y.certification) list.push({ c: x.iso_3166_1, r: y.certification }); }); });
+    var age = function (r) { r = String(r || '').trim().toUpperCase(); if (AGE_US[r] != null) return AGE_US[r]; var m = r.match(/^(\d{1,2})/); return m ? +m[1] : null; };
+    var us = list.filter(function (x) { return x.c === 'US' && age(x.r) != null; })[0];
+    if (us) return age(us.r);
+    var a = list.map(function (x) { return age(x.r); }).filter(function (x) { return x != null; });
+    return a.length ? Math.max.apply(null, a.slice(0, 5)) : null;
+  }
+  function ageTxt(a) { return a == null ? '' : a === 0 ? 'لكل الأعمار' : '+' + a; }
   function tmStatus(it, r, me) {
     if (!it.series || r.t !== 'tv') return;
-    Promise.all([tmdb('tv/' + r.id, { language: 'ar' }, 7 * 864e5), api('videoSeason/id/' + (it.root || it.nb)).catch(function () { return null; })]).then(function (x) {
+    Promise.all([tmFull('tv', r.id), api('videoSeason/id/' + (it.root || it.nb)).catch(function () { return null; })]).then(function (x) {
       var d = x[0] || {}, st = TM_ST[d.status], h = $('.det .info h1', view);
       if (!st || !h || current !== me || $('.st-badge', view)) return;
       var txt = st[1], cls = st[0], le = d.last_episode_to_air, ne = d.next_episode_to_air;
@@ -2303,6 +2374,7 @@
       if (!r || current !== me) return;
       tmStatus(it, r, me);
       var meta = $('.det .meta', view);
+      if (meta && r.a != null && !$('.age', meta)) meta.insertAdjacentHTML('afterbegin', '<span class="age age' + (r.a >= 16 ? 'h' : r.a >= 12 ? 'm' : 'l') + '">' + ageTxt(r.a) + '</span>');
       if (meta && r.n && !$('.tmdb', meta)) meta.insertAdjacentHTML('beforeend', tmBadge(r) + '<span class="tm-n">' + r.n + ' مصوّت' + (r.n < 50 ? ' (قليل)' : '') + '</span>');
       var cs = (r.c || []).map(function (c) { return TM_COUNTRY[c]; }).filter(Boolean);
       if (meta && cs.length) meta.insertAdjacentHTML('beforeend', '<span>🌍 ' + esc(uniq(cs).slice(0, 3).join('، ')) + '</span>');
@@ -2419,7 +2491,8 @@
     var type = src.series || it.root ? 'tv' : 'movie';
     var imdb = String((src.raw && (src.raw.imdbUrlRef || src.raw.imdb)) || '').match(/tt\d+/);
     // «ما لكيناه» بالاسم ما يمنع نجرب برقم IMDb لما يصير عندنا (صفحة التفاصيل)
-    var retry = m && m.none && imdb && !m.im;
+    var retry = m && m.none && imdb && !m.im, noAge = m && !m.none && !m.lite && m.a === undefined;
+    if (noAge) m = { lite: 1, id: m.id, t: m.t };
     if (m && !m.lite && !retry && (!m.none || Date.now() - m.at < 7 * 864e5)) return Promise.resolve(m.none ? null : m);
     if (tmPend[key]) return tmPend[key];
     var known = m && m.lite ? { id: m.id, t: m.t } : null;
@@ -2430,8 +2503,8 @@
     }).catch(function () { return null; }) : Promise.resolve(null);
     var p = find.then(function (r) { return r || tmSearchMatch(src, type); }).then(function (r) {
       if (!r) { tmMatches()[key] = { none: 1, im: !!imdb, at: Date.now() }; tmSave(); return null; }
-      return tmdb(r.t + '/' + r.id, { language: 'ar' }, 7 * 864e5).then(function (d) {
-        var rec = { id: r.id, t: r.t, ol: d.original_language || '', g: (d.genres || []).map(function (g) { return g.id; }),
+      return tmFull(r.t, r.id).then(function (d) {
+        var rec = { id: r.id, t: r.t, a: tmAge(d, r.t), ol: d.original_language || '', g: (d.genres || []).map(function (g) { return g.id; }),
           c: uniq((d.production_countries || []).map(function (c) { return c.iso_3166_1; }).concat(d.origin_country || [])),
           v: Math.round((d.vote_average || 0) * 10) / 10, n: d.vote_count || 0,
           col: d.belongs_to_collection ? d.belongs_to_collection.id : 0, at: Date.now() };
@@ -2504,15 +2577,19 @@
     $$('.card[data-nb]', root || view).forEach(function (c) {
       if (c._tm) return; c._tm = 1;
       var it = cache[c.getAttribute('data-nb')]; if (!it) return;
-      var r = tmRec(it); if (r) { tmPutBadge(c, r); return; }
-      if (tmMatches()[it.root || it.nb]) return;   // سبق وما لكيناه
+      var r = tmRec(it); if (r) { tmPutBadge(c, r); if (!(isKids() && r.a === undefined)) return; }
+      if (!r && tmMatches()[it.root || it.nb]) return;   // سبق وما لكيناه
       tmCardQ.push(c);
     });
     if (tmCardN >= 500) dropCardQ();   // وصلنا الحد: لا نخلي كروت معلّگة بالذاكرة
     else if (tmCardQ.length > 80) { tmCardQ.slice(0, tmCardQ.length - 80).forEach(function (c) { c._tm = 0; }); tmCardQ = tmCardQ.slice(-80); }   // بس الأحدث (اللي قدامك)
     tmCardPump();
   }
-  function tmPutBadge(c, r) { var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r)); }
+  function tmPutBadge(c, r) {
+    var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r));
+    var p = $('.poster', c); if (p && r.a != null && isKids() && !$('.ageb', p)) p.insertAdjacentHTML('beforeend', '<span class="ageb">' + ageTxt(r.a) + '</span>');
+    if (isKids() && document.activeElement !== c) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) c.style.display = 'none'; }   // طلع للكبار بعد المطابقة
+  }
   var keyAt = 0;   // آخر ضغطة زر: وقت التنقل نأجل شغل الخلفية حتى الحركة تبقى خفيفة
   function tmCardPump() {
     if (Date.now() - keyAt < 900) { clearTimeout(tmCardPump._t); tmCardPump._t = setTimeout(tmCardPump, 900); return; }
