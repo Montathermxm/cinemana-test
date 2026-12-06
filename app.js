@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.1';
+  var VERSION = '2.6.2';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -255,7 +255,7 @@
     var done = dur && pos >= dur - 60;
     if (!done || show) {
       l.unshift({ key: show ? show.nb : item.nb, nb: show ? show.nb : item.nb, series: !!show,
-        title: show ? show.title : item.title, img: (show && show.img) || item.img, year: (show || item).year,
+        title: show ? show.title : item.title, img: (show && show.img) || item.img, thumb: (show ? show.thumb : item.thumb) || '', year: (show || item).year,
         stars: (show || item).stars, cats: (show || item).cats || [], pct: dur ? Math.round(pos / dur * 100) : 0,
         sub: show ? item.sub : '' });
     }
@@ -643,7 +643,11 @@
     });
   }
   function cwItem(x) {
-    var it = { nb: x.nb, title: x.title, img: x.img, year: x.year, stars: x.stars, cats: x.cats || [], series: x.series };
+    // الصورة الصغيرة (thumb): قبل چانت تنحفظ بس الصورة الكاملة، وهي ثقيلة كلش على التلفزيون
+    if (!x.thumb && cache[x.nb] && cache[x.nb].thumb && cache[x.nb].thumb !== x.img) {   // نصلّح القديم بالمخزن (مرة وحدة)
+      var l = cwList(); l.forEach(function (y) { if (y.nb === x.nb) y.thumb = cache[x.nb].thumb; }); store('cw', l);
+    }
+    var it = { nb: x.nb, title: x.title, img: x.img, thumb: x.thumb || (cache[x.nb] && cache[x.nb].thumb) || '', year: x.year, stars: x.stars, cats: x.cats || [], series: x.series };
     cache[x.nb] = cache[x.nb] || it;
     return it;
   }
