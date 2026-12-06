@@ -104,7 +104,6 @@ html.port #subs { left: calc(40px + var(--ins, 0px)); }
 .port .key.wide-k { flex: 3 1 0; font-size: 22px; } .port .key.go-k, .port .key.clr-k, .port .key.del-k { flex: 2 1 0; min-width: 0; font-size: 22px; }
 .port .settings h2 { font-size: 30px; }
 .port .settings .hint { font-size: 22px; }
-.port .six-pick { flex-wrap: wrap; justify-content: center; gap: 18px; }
 .port .tmach .tm-year { font-size: 110px; }
 .port .frow { flex-wrap: wrap; }
 .port .frow .chips { flex-wrap: nowrap; overflow-x: auto; width: 100%; }

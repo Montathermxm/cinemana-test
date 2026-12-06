@@ -444,17 +444,6 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 .tm-nav { justify-content: center; margin-bottom: 20px; }
 
 /* ست خطوات */
-.six-pick { display: flex; align-items: center; gap: 40px; margin: 26px 0; }
-.six-slot { width: 240px; text-align: center; border-radius: 20px; padding: 18px; background: #121d28; }
-.six-slot b { display: block; font-size: 24px; margin-top: 12px; }
-.six-slot:focus { box-shadow: 0 0 0 5px #fff; }
-.six-link { font-size: 60px; }
-.six-h { font-size: 34px; margin: 10px 0; }
-.six-path { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
-.six-p { width: 170px; text-align: center; }
-.six-p b { display: block; font-size: 22px; margin-top: 10px; }
-.six-arrow { font-size: 40px; color: #ffcc55; }
-#sixGo[disabled] { opacity: .4; }
 
 /* اكتشف */
 .disc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 20px; }

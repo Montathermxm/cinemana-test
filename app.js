@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.5';
+  var VERSION = '2.5.6';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -2603,7 +2603,7 @@
     }
   }
 
-  /* ================= ⌨️ نافذة كتابة عامة (للبحث بالممثلين وست خطوات) ================= */
+  /* ================= ⌨️ نافذة كتابة عامة (للبحث بالممثلين) ================= */
   function textEntry(title, init, cb, hint) {
     var box = $('#pick'), back0 = document.activeElement, q = init || '', lang = /[a-z]/i.test(q) ? 'en' : 'ar';
     function drawQ() { $('#teQ', box).innerHTML = q ? esc(q) + '<i class="caret"></i>' : '<span class="ph-t">' + esc(hint || 'اكتب هنا…') + '</span><i class="caret"></i>'; }
@@ -2706,28 +2706,34 @@
   // أعمال الممثل الموجودة بسينمانا. بحث سينمانا بالاسم «تقريبي» ويجيب أعمال غلط، فنتأكد:
   // ١) قائمة أعماله من TMDB هي المرجع، ونطابق كل عمل بسينمانا بالاسم + السنة
   // ٢) إذا TMDB ما يعرف أعمال كافية (ممثل عربي)، نبحث بسينمانا ونتأكد إن اسمه فعلاً بطاقم العمل (allVideoInfo)
-  function actorWorks(a) {
+  // onMore(list, done): إذا موجودة، نكمل نفحص باقي أعماله بالخلفية (دفعة 20 كل مرة) ونضيفها وانت بالصفحة
+  function actorWorks(a, onMore, alive) {
     var cnt = store('actN4') || {};
-    var bySt = function (name) {
+    var bySt1 = function (name) {
       var one = function (type) {
         var out = [];
         return (function pg(p) {
           return api('AdvancedSearch?' + qs({ level: 0, videoTitle: '', staffTitle: name, year: '1900,2100', page: p, type: type }), 6 * 3600e3)
             .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; })
-            .then(function (l) { out = out.concat(l); return l.length >= 12 && p < 4 ? pg(p + 1) : out; });
+            .then(function (l) { out = out.concat(l); return l.length >= 12 && p < 9 ? pg(p + 1) : out; });
         })(0);
       };
       return Promise.all([one('movies'), one('series')]).then(function (r) { return r[0].concat(r[1]); });
     };
+    // نبحث بالاسمين (الإنكليزي والعربي): سينمانا تكتب أسماء الممثلين العرب بالعربي
+    var bySt = function () {
+      var names = uniq([a.n, a.ar].filter(Boolean));
+      return Promise.all(names.map(bySt1)).then(function (r) { var seen = {}; return [].concat.apply([], r).filter(function (x) { if (seen[x.nb]) return false; seen[x.nb] = 1; return true; }); });
+    };
     var credits = !tmOn() ? Promise.resolve([]) : tmdb('person/' + a.id + '/combined_credits', { language: 'ar' }, 7 * 864e5).then(function (d) {
       var seen = {};
-      return (d.cast || []).filter(function (c) {
+      return (d.cast || []).concat(d.crew || []).filter(function (c) {
+        if (c.job && c.job !== 'Director') return false;   // من الطاقم: الإخراج بس
         var k = c.media_type + c.id; if (seen[k]) return false; seen[k] = 1;
         var g = c.genre_ids || [], ch = String(c.character || '');
         if (c.media_type !== 'movie' && c.media_type !== 'tv') return false;
-        if (g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0 || g.indexOf(10764) >= 0 || g.indexOf(99) >= 0) return false;   // برامج حوارية، أخبار، واقعي، وثائقي
-        if (/^(him|her|them)?self\b|\(archive footage\)|\(uncredited\)/i.test(ch)) return false;                            // يطلع بشخصيته الحقيقية أو لقطة أرشيف
-        if (c.media_type === 'tv' && c.episode_count != null && c.episode_count < 2) return false;                            // ضيف بحلقة وحدة
+        if (g.indexOf(10767) >= 0 || g.indexOf(10763) >= 0 || g.indexOf(10764) >= 0) return false;   // برامج حوارية، أخبار، واقعي
+        if (/^(him|her|them)?self\b|\(archive footage\)/i.test(ch)) return false;                     // يطلع بشخصيته الحقيقية أو لقطة أرشيف
         return true;
       }).sort(function (x, y) { return (y.popularity || 0) - (x.popularity || 0); });
     }).catch(function () { return []; });
@@ -2735,9 +2741,25 @@
       var t = normAr(n).toLowerCase();
       return [a.ar, a.n].filter(Boolean).some(function (m) { var k = normAr(m).toLowerCase(); return t === k || t.indexOf(k) >= 0 || k.indexOf(t) >= 0 && t.length > 4; });
     };
+    var seenNb = {}, total = [];
+    var uniqAdd = function (l) { var nw = l.filter(function (x) { if (!x || seenNb[x.nb]) return false; seenNb[x.nb] = 1; return true; }); total = total.concat(nw); return nw; };
+    var sortY = function (l) { return l.sort(function (x, y) { return (+y.year || 0) - (+x.year || 0); }); };
+    var finish = function () { cnt = store('actN4') || {}; cnt[a.id] = total.length; var ks = Object.keys(cnt); if (ks.length > 400) delete cnt[ks[0]]; store('actN4', cnt); };
+    // الباقي بالخلفية: دفعات صغيرة، توكف إذا طلعت من الصفحة، وتتأجل وانت تضغط أزرار
+    var drain = function (jobs, make) {
+      var i = 0;
+      var next = function () {
+        if (alive && !alive()) return;
+        if (i >= jobs.length) { finish(); onMore([], true); return; }
+        if (Date.now() - keyAt < 900) { setTimeout(next, 900); return; }
+        var chunk = jobs.slice(i, i + 20); i += 20;
+        make(chunk).then(function (l) { var nw = uniqAdd(l); if (nw.length) onMore(sortY(nw), false); setTimeout(next, 100); });
+      };
+      next();
+    };
     return credits.then(function (cr) {
       if (cr.length >= 3) {
-        // المرجع TMDB: نتأكد من نتائج سينمانا بالاسم الإنكليزي، والباقي ندوره عمل عمل
+        // المرجع TMDB: نتأكد من نتائج سينمانا بالاسم والسنة، والباقي ندوره عمل عمل
         var keys = {};
         cr.forEach(function (c) {
           var y = tmYear(c);
@@ -2749,29 +2771,35 @@
             return !x.year || ys.some(function (y) { return !y || Math.abs(y - +x.year) <= 1; });
           });
         };
-        return bySt(a.n).then(function (l) {
+        return bySt().then(function (l) {
           var ok = l.filter(match), have = {};
           ok.forEach(function (x) { have[tmNormT(x.en)] = 1; have[tmNormT(x.title)] = 1; });
-          var rest = cr.filter(function (c) { return !have[tmNormT(c.original_title || c.original_name)] && !have[tmNormT(c.title || c.name)]; }).slice(0, 30);
-          return tmRow(rest, null, 30).then(function (more) { return ok.concat(more); });
+          var rest = cr.filter(function (c) { return !have[tmNormT(c.original_title || c.original_name)] && !have[tmNormT(c.title || c.name)]; });
+          return tmRow(rest.slice(0, 30), null, 30).then(function (more) {
+            uniqAdd(ok.concat(more));
+            if (onMore) drain(rest.slice(30), function (ch) { return tmRow(ch, null, 20); }); else finish();
+            return sortY(total.slice());
+          });
         });
       }
-      // ممثل TMDB ما يعرف أعماله: بحث سينمانا بالاسم العربي + تأكيد من طاقم العمل
-      return bySt(a.ar || a.n).then(function (l) {
-        return pool(l.slice(0, 40).map(function (x) {
-          return function () {
-            return api('allVideoInfo/id/' + (x.root || x.nb), 6 * 3600e3).then(function (d) {
-              var r = Array.isArray(d) ? d[0] : d;
-              return (r && r.actorsInfo || []).some(function (p) { return nameOk(p.name); }) ? x : null;
-            }).catch(function () { return null; });
-          };
-        }), 4).then(function (r) { return r.filter(Boolean); });
+      // ممثل TMDB ما يعرف أعماله: بحث سينمانا بالاسم + تأكيد من طاقم العمل
+      return bySt().then(function (l) {
+        var check = function (ch) {
+          return pool(ch.map(function (x) {
+            return function () {
+              return api('allVideoInfo/id/' + (x.root || x.nb), 6 * 3600e3).then(function (d) {
+                var r = Array.isArray(d) ? d[0] : d;
+                return (r && (r.actorsInfo || []).concat(r.directorsInfo || []) || []).some(function (p) { return nameOk(p.name); }) ? x : null;
+              }).catch(function () { return null; });
+            };
+          }), 4).then(function (r) { return r.filter(Boolean); });
+        };
+        return check(l.slice(0, 40)).then(function (first) {
+          uniqAdd(first);
+          if (onMore) drain(l.slice(40), check); else finish();
+          return sortY(total.slice());
+        });
       });
-    }).then(function (l) {
-      var seen = {}; l = l.filter(function (x) { if (!x || seen[x.nb]) return false; seen[x.nb] = 1; return true; });
-      l = l.sort(function (x, y) { return (+y.year || 0) - (+x.year || 0); });
-      cnt[a.id] = l.length; store('actN4', cnt);
-      return l;
     });
   }
   function personTile(a, n) {
@@ -2843,10 +2871,16 @@
       (a.ar && a.ar !== a.n ? '<div class="hint" style="font-size:26px;color:#9fb0c2" dir="ltr">' + esc(a.n) + '</div>' : '') +
       '<div class="hint" id="actInfo" style="font-size:26px;color:#9fb0c2">⏳ جاي أدور على أعماله بسينمانا…</div></div></div><div class="grid" id="g"></div>' +
       '<div class="tm-credit">الصورة من TMDB</div></div>';
-    actorWorks(a).then(function (l) {
+    var n = 0;
+    var info = function (done) { $('#actInfo').textContent = n ? n + ' عمل موجود بسينمانا' + (done ? '' : ' … أكمّل أدور على الباقي') : (done ? 'ما لكيت أعمال إله بسينمانا' : '⏳ جاي أدور على أعماله بسينمانا…'); };
+    actorWorks(a, function (more, done) {
       if (current !== me) return;
-      l = kidsFilter(l);
-      $('#actInfo').textContent = l.length ? l.length + ' عمل موجود بسينمانا' : 'ما لكيت أعمال إله بسينمانا';
+      more = kidsFilter(more); n += more.length;
+      if (more.length) { $('#g').insertAdjacentHTML('beforeend', more.map(function (x) { return cardHTML(x); }).join('')); bindCards($('#g')); }
+      info(done);
+    }, function () { return current === me; }).then(function (l) {
+      if (current !== me) return;
+      l = kidsFilter(l); n = l.length; info(false);
       $('#g').innerHTML = l.map(function (x) { return cardHTML(x); }).join('');
       bindCards($('#g')); focus($('.card', view));
     });
@@ -3016,100 +3050,6 @@
     focus($('.tm-nav .chip[data-y="pick"]', view));
   }
 
-  /* ================= 🔗 ست خطوات بين ممثلين ================= */
-  function sixMovies(pid) {
-    return tmdb('person/' + pid + '/movie_credits', { language: 'ar' }, 30 * 864e5).then(function (d) {
-      return (d.cast || []).filter(function (m) { return m.release_date && (m.genre_ids || []).indexOf(99) < 0 && m.character !== 'Himself' && m.character !== 'Herself'; })
-        .sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); }).slice(0, 30);
-    }).catch(function () { return []; });
-  }
-  function sixCast(mid) {
-    return tmdb('movie/' + mid + '/credits', {}, 30 * 864e5).then(function (d) {
-      return (d.cast || []).slice(0, 20).map(function (c) { return { id: c.id, n: c.name, img: c.profile_path, pop: c.popularity || 0 }; });
-    }).catch(function () { return []; });
-  }
-  function sixFind(A, B, prog) {
-    var Aid = A.id, Bid = B.id;
-    prog('🔎 أشوف أفلام الاثنين…');
-    return Promise.all([sixMovies(Aid), sixMovies(Bid)]).then(function (mm) {
-      var MA = mm[0], MB = mm[1], mbIds = {};
-      MB.forEach(function (m) { mbIds[m.id] = m; });
-      var common = MA.filter(function (m) { return mbIds[m.id]; })[0];
-      if (common) return [A, common, B];
-      prog('🔎 أشوف أبطال أفلامهم… (خطوتين)');
-      return Promise.all([pool(MA.map(function (m) { return function () { return sixCast(m.id); }; }), 6), pool(MB.map(function (m) { return function () { return sixCast(m.id); }; }), 6)]).then(function (cc) {
-        var viaA = {}, viaB = {};
-        cc[0].forEach(function (l, i) { (l || []).forEach(function (p) { if (p.id !== Aid && p.id !== Bid && !viaA[p.id]) viaA[p.id] = { p: p, m: MA[i] }; }); });
-        cc[1].forEach(function (l, i) { (l || []).forEach(function (p) { if (p.id !== Aid && p.id !== Bid && !viaB[p.id]) viaB[p.id] = { p: p, m: MB[i] }; }); });
-        var mid = Object.keys(viaA).filter(function (id) { return viaB[id]; }).sort(function (a, b) { return viaB[b].p.pop - viaB[a].p.pop; })[0];
-        if (mid) return [A, viaA[mid].m, viaA[mid].p, viaB[mid].m, B];
-        prog('🔎 أدور أبعد… (ثلاث خطوات، ممكن تاخذ 10 ثواني)');
-        var top = function (o) { return Object.keys(o).map(function (k) { return o[k]; }).sort(function (a, b) { return b.p.pop - a.p.pop; }).slice(0, 25); };
-        var XA = top(viaA), YB = top(viaB);
-        return Promise.all([pool(XA.map(function (x) { return function () { return sixMovies(x.p.id); }; }), 6), pool(YB.map(function (y) { return function () { return sixMovies(y.p.id); }; }), 6)]).then(function (r) {
-          var movieX = {};
-          r[0].forEach(function (l, i) { (l || []).forEach(function (m) { if (!movieX[m.id]) movieX[m.id] = { x: XA[i], m: m }; }); });
-          for (var i = 0; i < r[1].length; i++) {
-            var l = r[1][i] || [];
-            for (var j = 0; j < l.length; j++) {
-              var hit = movieX[l[j].id];
-              if (hit && hit.x.p.id !== YB[i].p.id) return [A, hit.x.m, hit.x.p, hit.m, YB[i].p, YB[i].m, B];
-            }
-          }
-          return null;
-        });
-      });
-    });
-  }
-  function renderSixDeg(st) {
-    var me = current; st = st || {};
-    var slot = function (k, label) {
-      var a = st[k];
-      return '<button class="f six-slot" data-k="' + k + '">' + (a ? '<div class="ph">' + (a.img ? '<img src="' + esc(tmImg(a.img, 'w185')) + '">' : '') + '<span>' + esc(initials(actName(a))) + '</span></div><b>' + esc(actName(a)) + '</b>' : '<div class="ph"><span>+</span></div><b>' + label + '</b>') + '</button>';
-    };
-    view.innerHTML = '<div class="page"><div class="page-title">🔗 ست خطوات</div><p class="hint" style="font-size:26px;color:#9fb0c2">اختار ممثلين، وأنا ألكى الأفلام اللي توصل بيناتهم، ممثل ورا ممثل.</p>' +
-      '<div class="six-pick">' + slot('a', 'الممثل الأول') + '<div class="six-link">🔗</div>' + slot('b', 'الممثل الثاني') +
-      '<button class="f btn" id="sixGo"' + (st.a && st.b ? '' : ' disabled') + '>لاكي الطريق</button></div><div id="sixOut"></div><div class="tm-credit">البيانات من TMDB</div></div>';
-    var redraw = function (fk) { current = function () { renderSixDeg(st); }; current(); focus($(fk, view)); };
-    $$('.six-slot', view).forEach(function (b) {
-      b.onclick = function () {
-        var k = b.getAttribute('data-k');
-        textEntry(k === 'a' ? 'الممثل الأول' : 'الممثل الثاني', '', function (q) {
-          toast('🔎 أدور…', 1500);
-          tmdb('search/person', { query: q, language: 'ar' }).then(function (d) {
-            var l = (d.results || []).filter(function (p) { return p.known_for_department === 'Acting'; }).slice(0, 12)
-              .map(function (p) { return { id: p.id, n: p.name, img: p.profile_path, kf: (p.known_for || []).slice(0, 2).map(function (w) { return w.title || w.name; }) }; });
-            if (!l.length) { toast('ما لكيت ممثل بهالاسم'); return; }
-            return withAr(l).then(function (l2) {
-              pick('اختار الممثل', l2.map(function (p, i) { return [String(i), actName(p) + (p.kf.length ? ' — ' + p.kf.join('، ') : '')]; }), '', function (v) {
-                st[k] = l2[+v]; delete st.path; redraw('.six-slot[data-k="' + k + '"]');
-              }, b);
-            });
-          }).catch(function (e) { toast('❌ ' + e.message); });
-        }, 'مثلاً: Tom Hanks أو عادل إمام');
-      };
-    });
-    if (st.a && st.b) $('#sixGo').onclick = function () {
-      var out = $('#sixOut'), prog = function (t) { if (current === me) out.innerHTML = '<div class="msg">' + t + '</div>'; };
-      sixFind(st.a, st.b, prog).then(function (path) {
-        if (current !== me) return;
-        if (!path) { out.innerHTML = '<div class="msg">ما لكيت طريق بـ 3 خطوات أو أقل 😅 جرّب ممثلين ثانيين</div>'; return; }
-        var films = path.filter(function (x, i) { return i % 2 === 1; });
-        pool(films.map(function (m) { return function () { return tmToCinemana(m, 'movie'); }; }), 3).then(function (cin) {
-          if (current !== me) return;
-          var fi = 0;
-          out.innerHTML = '<h2 class="six-h">' + films.length + ' ' + (films.length === 1 ? 'خطوة' : 'خطوات') + '</h2><div class="six-path">' + path.map(function (x, i) {
-            if (i % 2 === 0) return '<div class="six-p"><div class="ph">' + (x.img ? '<img src="' + esc(tmImg(x.img, 'w185')) + '">' : '') + '<span>' + esc(initials(actName(x))) + '</span></div><b>' + esc(actName(x)) + '</b></div>';
-            var c = cin[fi++];
-            return '<div class="six-arrow">←</div>' + (c ? cardHTML(c) : '<div class="card missing"><div class="poster">' + (x.poster_path ? '<img src="' + esc(tmImg(x.poster_path)) + '">' : '') + '</div><div class="t">' + esc(x.title || x.original_title) + '</div><div class="m"><span class="c">مو بسينمانا، ' + tmYear(x) + '</span></div></div>') + '<div class="six-arrow">←</div>';
-          }).join('') + '</div>';
-          bindCards(out); focus($('.card[data-nb]', out) || $('#sixGo'));
-        });
-      }).catch(function (e) { prog('❌ ' + e.message); });
-    };
-    focus(!st.a ? $('.six-slot[data-k="a"]', view) : !st.b ? $('.six-slot[data-k="b"]', view) : $('#sixGo', view));
-  }
-
   /* ================= 💎 جواهر مخفية ================= */
   function gemsList() {
     return tmCached('gems2', 7 * 864e5, function () {
@@ -3142,22 +3082,22 @@
   /* ================= 🏢 المجموعات: أفلام ومسلسلات حسب الشركة/المنصة (من TMDB، والموجود بسينمانا بس) =================
      m: شركات أفلام (with_companies)، mp: منصة عرض للأفلام (with_watch_providers، أمريكا)، tv: شبكات (with_networks)، tc: شركات مسلسلات */
   var STUDIOS = [
-    { k: 'marvel', n: 'Marvel', i: '🦸', c: '#e23636', m: '420', tc: '420' },
-    { k: 'dc', n: 'DC', i: '🦇', c: '#0476f2', m: '128064|9993|429', tc: '128064|9993' },
-    { k: 'disney', n: 'Disney', i: '🏰', c: '#113ccf', m: '2', tv: '2739' },
-    { k: 'pixar', n: 'Pixar', i: '💡', c: '#2a9d8f', m: '3' },
-    { k: 'dreamworks', n: 'DreamWorks', i: '🌙', c: '#4a6fa5', m: '521' },
-    { k: 'apple', n: 'Apple TV+', i: '🍎', c: '#555', mp: '350', tv: '2552' },
-    { k: 'netflix', n: 'Netflix', i: '🎬', c: '#b20710', mp: '8', tv: '213' },
-    { k: 'hbo', n: 'HBO', i: '📺', c: '#5b2c83', tv: '49' },
-    { k: 'prime', n: 'Prime Video', i: '📦', c: '#00a8e1', mp: '9', tv: '1024' },
-    { k: 'warner', n: 'Warner Bros.', i: '🛡️', c: '#1d3f8f', m: '174' },
-    { k: 'universal', n: 'Universal', i: '🌍', c: '#2b4a6f', m: '33' },
-    { k: 'paramount', n: 'Paramount', i: '⛰️', c: '#0064ff', m: '4' },
-    { k: 'mgm', n: 'MGM', i: '🦁', c: '#a07c2c', m: '21' },
-    { k: 'sony', n: 'Sony Pictures', i: '🎞️', c: '#333', m: '34' },
-    { k: 'lionsgate', n: 'Lionsgate', i: '⭐', c: '#8a6d3b', m: '1632' },
-    { k: 'a24', n: 'A24', i: '🅰️', c: '#222', m: '41077' }
+    { k: 'marvel', n: 'Marvel', i: '🦸', c: '#e23636', ids: '420', co: ['Marvel Studios', 'Marvel Entertainment', 'Marvel Enterprises', 'Marvel Animation', 'Marvel Television', 'Marvel Knights'] },
+    { k: 'dc', n: 'DC', i: '🦇', c: '#0476f2', ids: '9993|429|128064', co: ['DC Studios', 'DC Entertainment', 'DC Comics', 'DC Films'] },
+    { k: 'disney', n: 'Disney', i: '🏰', c: '#113ccf', ids: '2', co: ['Walt Disney Pictures', 'Walt Disney Animation Studios', 'Walt Disney Productions', 'Disney Television Animation'], nw: '2739' },
+    { k: 'pixar', n: 'Pixar', i: '💡', c: '#2a9d8f', ids: '3', co: ['Pixar'], noTv: 1 },
+    { k: 'dreamworks', n: 'DreamWorks', i: '🌙', c: '#4a6fa5', ids: '521', co: ['DreamWorks Animation', 'DreamWorks Pictures', 'DreamWorks Animation Television'] },
+    { k: 'apple', n: 'Apple TV+', i: '🍎', c: '#555', co: ['Apple Studios', 'Apple Original Films'], mp: '350', nw: '2552' },
+    { k: 'netflix', n: 'Netflix', i: '🎬', c: '#b20710', co: ['Netflix', 'Netflix Animation'], mp: '8', nw: '213' },
+    { k: 'hbo', n: 'HBO', i: '📺', c: '#5b2c83', co: ['HBO Films', 'HBO Documentary Films'], nw: '49' },
+    { k: 'prime', n: 'Prime Video', i: '📦', c: '#00a8e1', co: ['Amazon Studios', 'Amazon MGM Studios'], mp: '9', nw: '1024' },
+    { k: 'warner', n: 'Warner Bros.', i: '🛡️', c: '#1d3f8f', ids: '174', co: ['Warner Bros. Pictures', 'Warner Bros. Animation', 'Warner Bros. Television', 'New Line Cinema'] },
+    { k: 'universal', n: 'Universal', i: '🌍', c: '#2b4a6f', ids: '33', co: ['Universal Pictures', 'Illumination', 'Universal Television', 'Focus Features'] },
+    { k: 'paramount', n: 'Paramount', i: '⛰️', c: '#0064ff', ids: '4', co: ['Paramount Pictures', 'Paramount Animation', 'Paramount Television'] },
+    { k: 'mgm', n: 'MGM', i: '🦁', c: '#a07c2c', ids: '21', co: ['Metro-Goldwyn-Mayer', 'United Artists', 'MGM Television', 'Amazon MGM Studios', 'Orion Pictures'] },
+    { k: 'sony', n: 'Sony Pictures', i: '🎞️', c: '#333', ids: '5|34', co: ['Columbia Pictures', 'Sony Pictures', 'Sony Pictures Animation', 'TriStar Pictures', 'Screen Gems', 'Sony Pictures Television'] },
+    { k: 'lionsgate', n: 'Lionsgate', i: '⭐', c: '#8a6d3b', ids: '1632', co: ['Lionsgate', 'Lions Gate Films', 'Summit Entertainment', 'Lionsgate Television'] },
+    { k: 'a24', n: 'A24', i: '🅰️', c: '#222', ids: '41077', co: ['A24'] }
   ];
   function renderStudios() {
     view.innerHTML = '<div class="page"><div class="page-title">🏢 المجموعات</div><p class="hint" style="font-size:26px;color:#9fb0c2">أفلام ومسلسلات حسب الشركة اللي سوّتها أو المنصة اللي عرضتها، والموجود بسينمانا بس.</p><div class="disc studios">' +
@@ -3167,42 +3107,79 @@
     });
     focus($('.st-t', view));
   }
-  function studioList(st) {
-    // 4 طلبات TMDB بالأكثر (صفحتين أفلام + صفحتين مسلسلات)، والنتيجة تنحفظ أسبوع
-    return tmCached('st:' + st.k, 7 * 864e5, function () {
-      var reqs = [];
-      [1, 2].forEach(function (pg) {
-        if (st.m || st.mp) reqs.push(tmdb('discover/movie', st.m ? { with_companies: st.m, sort_by: 'popularity.desc', 'vote_count.gte': 50, page: pg } :
-          { with_watch_providers: st.mp, watch_region: 'US', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': 50, page: pg }).then(function (d) { return (d.results || []).map(function (x) { x.media_type = 'movie'; return x; }); }).catch(function () { return []; }));
-        if (st.tv || st.tc) reqs.push(tmdb('discover/tv', st.tv ? { with_networks: st.tv, sort_by: 'popularity.desc', 'vote_count.gte': 30, page: pg } : { with_companies: st.tc, sort_by: 'popularity.desc', 'vote_count.gte': 30, page: pg })
-          .then(function (d) { return (d.results || []).map(function (x) { x.media_type = 'tv'; return x; }); }).catch(function () { return []; }));
-      });
-      return Promise.all(reqs).then(function (rs) {
-        var all = [].concat.apply([], rs).sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
-        return tmRow(all, null, 50).then(function (l) { return l.map(lite); });
-      });
+  // أرقام الشركات: الثابتة + كل شركة بـ TMDB اسمها نفس الأسماء (TMDB بيه نسخ مكررة لنفس الشركة)
+  function studioCos(st) {
+    var reqs = (st.co || []).map(function (nm) {
+      return tmdb('search/company', { query: nm }, 30 * 864e5).then(function (d) {
+        var t = nm.toLowerCase();
+        return (d.results || []).filter(function (x) { return String(x.name || '').toLowerCase().trim() === t; }).map(function (x) { return x.id; });
+      }).catch(function () { return []; });
     });
+    return Promise.all(reqs).then(function (rs) { return uniq(String(st.ids || '').split('|').filter(Boolean).map(Number).concat([].concat.apply([], rs))).join('|'); });
+  }
+  // الحالة محفوظة (tc:stv:k): الصفحات اللي انفحصت والأعمال اللي لگيناها، حتى المرة الجاية نكمل من وين وصلنا
+  var ST_MAXP = 60;   // لحد 1200 فلم و 1200 مسلسل لكل شركة (مرتبة حسب الشهرة)
+  function studioState(st) {
+    var S = store('tc:stv:' + st.k);
+    if (!S || S.v !== 2) S = { v: 2, t: Date.now(), cos: null, m: { p: 0, tot: null, n: 0 }, s: { p: 0, tot: null, n: 0 }, items: [] };
+    if (Date.now() - S.t > 7 * 864e5) { S.t = Date.now(); S.m.p = 0; S.s.p = 0; S.m.tot = S.s.tot = null; }   // كل أسبوع نعيد الفحص (أعمال جديدة)، ونخلي اللي لگيناه
+    return S;
   }
   function renderStudio(k) {
     var st = STUDIOS.filter(function (x) { return x.k === k; })[0]; if (!st) return;
-    var me = current, sel = 'all';
+    var me = current, sel = 'all', S = studioState(st), have = {}, busy = false, done = false;
+    S.items.forEach(function (x) { have[x.nb] = 1; });
     view.innerHTML = '<div class="page"><div class="page-title">' + st.i + ' <bdi>' + esc(st.n) + '</bdi></div><div class="chips" id="stF">' +
       [['all', 'الكل'], ['m', 'أفلام'], ['s', 'مسلسلات']].map(function (f) { return '<button class="f chip' + (f[0] === 'all' ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') +
-      '</div><div class="grid" id="g"><div class="msg grid-wait">⏳ جاي أجيب أعمال ' + esc(st.n) + '… (أول مرة تاخذ شوية، بعدين فوري)</div></div><div class="tm-credit">القوائم من TMDB</div></div>';
-    studioList(st).then(function (l) {
-      if (current !== me) return;
-      remember(l);
-      var draw = function () {
-        var x = l.filter(function (it) { return sel === 'all' || (sel === 's') === !!it.series; });
-        $('#g').innerHTML = x.length ? x.map(function (it) { return cardHTML(it); }).join('') : '<div class="msg">ماكو شي من ' + esc(st.n) + ' بسينمانا هسه</div>';
-        bindCards($('#g'));
-      };
-      draw();
-      $$('#stF .chip', view).forEach(function (b) {
-        b.onclick = function () { sel = b.getAttribute('data-f'); $$('#stF .chip', view).forEach(function (c) { c.classList.toggle('on', c === b); }); draw(); };
-      });
-      focus($('#stF .chip', view));
-    }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
+      '</div><div class="hint st-cnt" id="stN" style="font-size:24px;color:#9fb0c2;margin:6px 0 16px"></div><div class="grid" id="g"></div><div class="tm-credit">القوائم من TMDB</div></div>';
+    var ok = function (it) { return sel === 'all' || (sel === 's') === !!it.series; };
+    var counter = function () {
+      var tot = (S.m.tot || 0) + (S.s.tot || 0), scanned = S.m.n + S.s.n;
+      $('#stN').textContent = 'موجود بسينمانا: ' + S.items.length + ' عمل · فحصت ' + scanned + (tot ? ' من أصل ' + tot : '') + (done ? ' ✓ خلص الفحص' : ' … يكمل وانت تتصفح');
+    };
+    var add = function (list) {
+      var g = $('#g'); if (!g) return;
+      var w = $('.grid-wait', g); if (w && list.some(ok)) w.remove();
+      var html = list.filter(ok).map(function (it) { return cardHTML(it); }).join('');
+      if (html) { g.insertAdjacentHTML('beforeend', html); bindCards(g); }
+    };
+    var draw = function () {
+      $('#g').innerHTML = '<div class="msg grid-wait">⏳ جاي أجيب أعمال ' + esc(st.n) + '…</div>';
+      remember(S.items); add(S.items); counter();
+    };
+    var save = function () { var c = S.items; if (c.length > 900) S.items = c.slice(0, 900); try { store('tc:stv:' + st.k, S); } catch (e) { /* */ } };
+    // صفحة وحدة كل مرة (فلم ← مسلسل بالتناوب)، وتوكف إذا طلعت من الصفحة، وتتأجل وانت تضغط أزرار
+    var step = function () {
+      if (current !== me || busy) return;
+      if (Date.now() - keyAt < 900) { setTimeout(step, 900); return; }
+      var canM = !!(S.cos || st.mp) && S.m.p < Math.min(ST_MAXP, S.m.tot == null ? 1 : S.m.tot_p);
+      var canS = !st.noTv && !!(st.nw || S.cos) && S.s.p < Math.min(ST_MAXP, S.s.tot == null ? 1 : S.s.tot_p);
+      if (!canM && !canS) { done = true; counter(); if (!S.items.length) $('#g').innerHTML = '<div class="msg">ماكو شي من ' + esc(st.n) + ' بسينمانا هسه</div>'; return; }
+      var kind = canM && (!canS || S.m.p <= S.s.p) ? 'm' : 's', K = S[kind], pg = K.p + 1;
+      var q = kind === 'm' ? (S.cos ? { with_companies: S.cos } : { with_watch_providers: st.mp, watch_region: 'US', with_watch_monetization_types: 'flatrate' })
+        : (st.nw ? { with_networks: st.nw } : { with_companies: S.cos });
+      q.sort_by = 'popularity.desc'; q.page = pg;
+      busy = true;
+      tmdb('discover/' + (kind === 'm' ? 'movie' : 'tv'), q, 7 * 864e5).then(function (d) {
+        K.tot = d.total_results || 0; K.tot_p = d.total_pages || 0; K.p = pg;
+        var res = (d.results || []).filter(function (x) { return x.release_date || x.first_air_date; });
+        K.n += (d.results || []).length;
+        return tmRow(res, kind === 'm' ? 'movie' : 'tv', 20);
+      }).then(function (l) {
+        busy = false;
+        var nw = l.filter(function (x) { if (have[x.nb]) return false; have[x.nb] = 1; return true; }).map(lite);
+        S.items = S.items.concat(nw); save();
+        if (current !== me) return;
+        remember(nw); add(nw); counter();
+        setTimeout(step, 150);
+      }).catch(function () { busy = false; K.p = pg; if (current === me) setTimeout(step, 1500); });
+    };
+    draw();
+    $$('#stF .chip', view).forEach(function (b) {
+      b.onclick = function () { sel = b.getAttribute('data-f'); $$('#stF .chip', view).forEach(function (c) { c.classList.toggle('on', c === b); }); draw(); };
+    });
+    focus($('#stF .chip', view));
+    (S.cos != null ? Promise.resolve(S.cos) : studioCos(st)).then(function (cos) { S.cos = cos || ''; step(); });
   }
 
   /* ================= 🌙 مسلسلات رمضان ================= */
@@ -3249,7 +3226,7 @@
   function renderDiscover() {
     var R = ramadanNow();
     var tiles = [['actors', '🎭', 'الممثلين', 'عرب وأجانب، حسب الشهرة'], ['plays', '🎪', 'المسرحيات', 'مصرية، خليجية، عراقية، شامية'],
-      ['tmach', '⏳', 'آلة الزمن', 'اختار سنة وشوف شنو جان ينعرض'], ['six', '🔗', 'ست خطوات', 'الطريق بين أي ممثلين'],
+      ['tmach', '⏳', 'آلة الزمن', 'اختار سنة وشوف شنو جان ينعرض'],
       ['gems', '💎', 'جواهر مخفية', 'تقييم عالي ومحد سمع بيها'], ['studios', '🏢', 'المجموعات', 'حسب الشركة: مارفل، ديزني، Apple TV+…'], ['ramadan', '🌙', 'رمضان ' + (R ? R.y : 2027), R && R.days > 0 ? 'باقي ' + R.days + ' يوم' : 'مسلسلات الموسم']];
     view.innerHTML = '<div class="page"><div class="page-title">✨ اكتشف</div><div class="disc">' + tiles.map(function (t) {
       return '<button class="f disc-t" data-d="' + t[0] + '"><i>' + t[1] + '</i><b>' + t[2] + '</b><span>' + t[3] + '</span></button>';
@@ -3258,7 +3235,7 @@
       b.onclick = function () {
         var d = b.getAttribute('data-d');
         go({ actors: function () { renderActors(); }, plays: function () { renderPlays(); }, tmach: function () { renderTimeMachine(); },
-          six: function () { renderSixDeg(); }, gems: renderGems, studios: renderStudios, ramadan: renderRamadan }[d]);
+          gems: renderGems, studios: renderStudios, ramadan: renderRamadan }[d]);
       };
     });
     focus($('.disc-t', view));
