@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.9';
+  var VERSION = '2.6.0';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -618,7 +618,11 @@
         };
         $$('.strip .wide').forEach(function (w) {
           var i = +w.getAttribute('data-i');
-          w._onFocus = function () { setHero(i); };
+          // صورة الخلفية بحجم الشاشة ثقيلة على التلفزيون: الإطار يتحرك فوري، والصورة بعد ما توكف 350ms
+          w._onFocus = function () {
+            $$('.strip .wide').forEach(function (x) { x.classList.toggle('cur', x === w); });
+            clearTimeout(heroSetT); heroSetT = setTimeout(function () { if (document.activeElement === w) setHero(i); }, 350);
+          };
           w.onclick = function () { clearTimeout(heroT); openDetails(banner[i].nb, banner[i].series); };
         });
         setHero(0);
@@ -2108,7 +2112,7 @@
     return 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3' +
       (muted ? '&mute=1&loop=1&playlist=' + id : '');
   }
-  var heroT = 0;
+  var heroT = 0, heroSetT = 0;
   function heroTrailer(b) {
     clearTimeout(heroT);
     var box = $('#heroVid'); if (box) box.innerHTML = '';
@@ -3756,7 +3760,7 @@
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
-      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + '</div><pre id="diag"></pre>' +
+      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + '</div><pre id="diag"></pre>' +
       '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
@@ -3783,7 +3787,7 @@
         else if (g === 'rm') { store('ramadanMode', v); var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = !ramadanNow(); }
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
-        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else runDiag(); return; }
+        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
         else if (g === 'c') {
           var pre = 'P' + curProfile() + '|';
           Object.keys(localStorage).forEach(function (k) {
@@ -3816,6 +3820,35 @@
     });
     seq.then(function () { out.textContent += 'خلص الفحص'; focus($('[data-v="diag"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
   }
+  // ⏱️ عداد السرعة: لكل ضغطة زر نقيس لحد ما الشاشة تترسم (فريمين)، ونجمع حسب المكان (الإعلان، الشريط، اسم الصف…)
+  var hudEl = null, hudOn = false, hudStat = {};
+  function hudWhere(el) {
+    if (!el || !el.closest) return '?';
+    if (el.closest('#side')) return 'القائمة الجانبية';
+    if (el.closest('.hero')) return 'الإعلان الكبير';
+    if (el.closest('.strip')) return 'شريط الإعلان';
+    var r = el.closest('.row'); if (r) { var h = $('h2', r); return 'صف: ' + (h ? h.textContent.slice(0, 22) : '?'); }
+    if (el.closest('.grid')) return 'شبكة';
+    if (el.closest('.fbar') || el.closest('.chips')) return 'أزرار';
+    return el.className ? String(el.className).slice(0, 20) : el.tagName;
+  }
+  function hudKey() {
+    if (!hudOn) return;
+    var t0 = performance.now();
+    requestAnimationFrame(function () { requestAnimationFrame(function () {
+      var ms = Math.round(performance.now() - t0), w = hudWhere(document.activeElement), st = hudStat[w] || (hudStat[w] = { n: 0, sum: 0, max: 0 });
+      st.n++; st.sum += ms; st.max = Math.max(st.max, ms);
+      var rows = Object.keys(hudStat).sort(function (a, b) { return hudStat[b].sum / hudStat[b].n - hudStat[a].sum / hudStat[a].n; }).slice(0, 6);
+      hudEl.innerHTML = '<b>' + ms + 'ms</b> ' + esc(w) + '<br>' + rows.map(function (k) { var x = hudStat[k]; return esc(k) + ': ' + Math.round(x.sum / x.n) + ' (أكثر ' + x.max + ') ×' + x.n; }).join('<br>');
+    }); });
+  }
+  function perfHud(on) {
+    store('perfHud', on ? 1 : null); hudOn = !!on; hudStat = {};
+    if (on && !hudEl) { hudEl = document.createElement('div'); hudEl.id = 'perfHud'; document.body.appendChild(hudEl); hudEl.textContent = '⏱️ اضغط أي سهم…'; }
+    if (!on && hudEl) { hudEl.remove(); hudEl = null; }
+  }
+  document.addEventListener('keydown', hudKey, true);
+  if (store('perfHud')) setTimeout(function () { perfHud(true); }, 0);
   // سجل التشغيل: كل بداية وتقطيع وخطأ وتبديل سيرفر/جودة ينحفظ بالجهاز (آخر 60)، حتى نعرف المشكلة بدون صور
   function deviceName() { return window.AndroidBridge ? 'أندرويد' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'آيفون/آيباد' : window.__rotated ? 'متصفح' : 'تلفزيون LG'; }
   function renderPlayLog() {
