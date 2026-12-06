@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.8';
+  var VERSION = '2.6.9';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -534,7 +534,7 @@
       var id = cs.getAttribute('data-lz'), h = LZ[id];
       cs.removeAttribute('data-lz'); cs.style.height = '';
       if (h == null) return;
-      cs.innerHTML = h; bindCards(cs);
+      hudMark('رسم صف'); cs.innerHTML = h; bindCards(cs);
     });
   }
   function bindCards(root) {
@@ -557,6 +557,7 @@
     var c = this; clearTimeout(cfT); stopSprite();
     cfT = setTimeout(function () {
       if (document.activeElement !== c || Date.now() - keyAt < 900) return;
+      hudMark('تجهيز كارت');
       var nb = c.getAttribute('data-nb'), it = cache[nb] || {}, id = it.root || nb, ser = c.getAttribute('data-series') === '1' || !!it.root;
       api('allVideoInfo/id/' + id).catch(function () {});
       if (ser) api('videoSeason/id/' + id).catch(function () {});
@@ -667,7 +668,7 @@
       }
       if (banner.length) {
         var setHero = function (i) {
-          var b = banner[i];
+          var b = banner[i]; hudMark('تبديل الإعلان');
           stripCur(i);
           heroImg(host(b.img));
           var hi = $('#heroInfo'); if (!hi) return;
@@ -689,7 +690,7 @@
         var heroTok = 0, heroImg = function (url) {
           var tok = ++heroTok, bg = $('#heroBg'); if (!bg) return;
           var im = new Image(); im.decoding = 'async'; im.alt = '';
-          var put = function () { if (tok !== heroTok || !document.body.contains(bg)) return; bg.innerHTML = ''; bg.appendChild(im); };
+          var put = function () { if (tok !== heroTok || !document.body.contains(bg)) return; hudMark('صورة الإعلان'); bg.innerHTML = ''; bg.appendChild(im); };
           im.onerror = function () {};
           im.src = url;
           if (im.decode) im.decode().then(put, function () {}); else im.onload = put;
@@ -2735,6 +2736,7 @@
     tmCardPump();
   }
   function tmPutBadge(c, r) {
+    hudMark('شارة TMDB');
     var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r));
     var p = $('.poster', c); if (p && r.a != null && isKids() && !$('.ageb', p)) p.insertAdjacentHTML('beforeend', '<span class="ageb">' + ageTxt(r.a) + '</span>');
     if (isKids()) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) { var foc = document.activeElement === c, nx = c.nextElementSibling || c.previousElementSibling; c.style.display = 'none'; if (foc && nx) focus(nx); } }   // طلع للكبار بعد المطابقة
@@ -3065,15 +3067,18 @@
     }
     return false;
   }
+  // وصف فلم/مسلسل «عن» المسرح (مو مسرحية مصوّرة)
+  function notPlayDesc(d) { d = String(d || ''); return /^\s*(فيلم|فلم|مسلسل)/.test(d) || /(فرقة|الفرقة) مسرحي|(ممثل|ممثلة|مخرج|كاتب) مسرحي/.test(d) && !/(أحداث|احداث) (ال)?مسرحي|^\s*مسرحي/.test(d); }
+  var ST = { s: 0, w: 0, c: 0, t: 0, rej: 0 };
   function isPlayTxt(x) {
     var t = [x.title, x.raw && x.raw.other_title, (x.cats || []).join(' ')].join(' ');
     return /مسرح/.test(t) || /\b(stage play|theat(er|re)|the play)\b/i.test(String(x.en || ''));
   }
   function playsList(onProg) {
-    var c = store('tc:plays7');
-    if (c && c.v && !c.v.length) store('tc:plays7', null);   // نتيجة فارغة ما نحفظها
-    try { store('tc:plays5', null); store('tc:plays6', null); } catch (e) { /* القديم */ }
-    return tmCached('plays7', 3 * 864e5, function () {
+    var c = store('tc:plays8');
+    if (c && c.v && !c.v.length) store('tc:plays8', null);   // نتيجة فارغة ما نحفظها
+    try { store('tc:plays5', null); store('tc:plays6', null); store('tc:plays7', null); } catch (e) { /* القديم */ }
+    return tmCached('plays8', 3 * 864e5, function () {
       // ١) سينمانا: كل عنوان بيه «مسرحية»
       var cin = function (type) {
         var out = [];
@@ -3105,6 +3110,7 @@
       var cin2 = function (type) {
         return api('AdvancedSearch?' + qs({ level: 0, videoTitle: 'مسرحيه', staffTitle: '', year: '1900,2100', page: 0, type: type }), 6 * 3600e3).then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; });
       };
+      ST = { s: 0, w: 0, c: 0, t: 0, rej: 0 };
       return Promise.all([cin('movies'), cin('series'), wd, tmk, cat, Promise.all([cin2('movies'), cin2('series')]).then(function (x) { return x[0].concat(x[1]); }), wikiPlayNames()]).then(function (r) {
         var wdMap = {};
         r[2].forEach(function (row) {
@@ -3124,12 +3130,13 @@
         r[0].concat(r[1], r[5]).forEach(function (x) {
           // نتيجة بحث «مسرحية» نقبلها إذا الكلمة بالعنوان أو بالتصنيف، أو الوصف يقدّم العمل نفسه كمسرحية («مسرحية كوميدية…»، «تدور أحداث المسرحية…»)
           // (مو أفلام «عن» فرقة مسرحية)
-          if (!isPlayTxt(x) && !isPlayDesc(x.desc)) return;
+          if (!isPlayTxt(x) && !isPlayDesc(x.desc) && !(/مسرح/.test(String(x.desc || '')) && !notPlayDesc(x.desc))) { ST.rej++; return; }
+          ST.s++;
           var w = wdMap[playKey(x.title)]; if (w) w.used = 1;
           add(x, w ? regOfCountry(w.c) : '');
         });
-        r[3].forEach(function (x) { add(x, regOfCountry(x._c)); });
-        r[4].forEach(function (x) { var w = wdMap[playKey(x.title)]; if (w) w.used = 1; add(x, w ? regOfCountry(w.c) : ''); });
+        r[3].forEach(function (x) { ST.t++; add(x, regOfCountry(x._c)); });
+        r[4].forEach(function (x) { ST.c++; var w = wdMap[playKey(x.title)]; if (w) w.used = 1; add(x, w ? regOfCountry(w.c) : ''); });
         // ندور بسينمانا على كل اسم مسرحية نعرفه من ويكيبيديا و Wikidata (أفلام ومسلسلات، لأن سينمانا تحطها بالاثنين)
         var names = {}, list = [];
         r[6].forEach(function (w) { var l = w.l.replace(/\s*\(.*?\)\s*/g, ' ').trim(), k = playKey(l); if (k.length >= 3 && !names[k]) { names[k] = 1; list.push({ l: l, reg: w.reg, sl: 5 }); } });
@@ -3151,11 +3158,11 @@
               return api('AdvancedSearch?' + qs({ level: 0, videoTitle: w.l, staffTitle: '', year: '1900,2100', page: 0, type: type }), 24 * 3600e3)
                 .then(function (d) { return mapList(d, type === 'series').filter(found); }).catch(function () { return []; });
             })).then(function (rr) {
-              rr[0].concat(rr[1]).forEach(function (x) { add(x, w.reg); });
+              rr[0].concat(rr[1]).forEach(function (x) { ST.w++; add(x, w.reg); });
               done++; if (onProg && done % 10 === 0) onProg(done, list.length, out.length);
             });
           };
-        }), 4).then(function () { return out; });
+        }), 4).then(function () { store('playsStat', { s: ST.s, w: ST.w, c: ST.c, t: ST.t, rej: ST.rej, n: list.length, cin: r[0].length + r[1].length + r[5].length, cats: r[4].length, at: Date.now() }); return out; });
       });
     });
   }
@@ -3181,6 +3188,7 @@
       l = sort === 'added' ? l.slice().sort(function (a, b) { return (+b.nb) - (+a.nb); }) : sortItems(l, sort);
       $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ماكو مسرحيات بهالفلتر' + (reg ? ' (ممكن بلدها مو معروف، شوف «الكل»)' : '') + '</div>';
       bindCards($('#g'));
+      var ps = store('playsStat'); if (ps) $('#g').insertAdjacentHTML('afterend', '<div class="hint" style="font-size:20px;color:#6f8193;margin-top:20px">مصادر: بحث سينمانا ' + ps.cin + ' (انقبل ' + ps.s + '، انرفض ' + ps.rej + ') · تصنيف المسرح ' + ps.cats + ' · أسماء ويكيبيديا ' + ps.n + ' (لگينا ' + ps.w + ') · TMDB ' + ps.t + '</div>');
       if (!$('.fbar', view).contains(document.activeElement)) focus($('.card', view));
     }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
     focus($('.fbar .chip.on', view));
@@ -4020,14 +4028,23 @@
     if (el.closest('.fbar') || el.closest('.chips')) return 'أزرار';
     return el.className ? String(el.className).slice(0, 20) : el.tagName;
   }
+  // 🐢 الضغطات البطيئة: نسجل شنو اشتغل قربها (تبديل الإعلان، صورته، صفوف انضافت، رسم صف، شارات TMDB، تجهيز كارت)
+  var hudMarks = [], hudSlow = [];
+  function hudMark(n) { if (hudOn) { hudMarks.push([performance.now(), n]); if (hudMarks.length > 60) hudMarks.splice(0, 30); } }
   function hudKey() {
     if (!hudOn) return;
     var t0 = performance.now();
     requestAnimationFrame(function () { requestAnimationFrame(function () {
-      var ms = Math.round(performance.now() - t0), w = hudWhere(document.activeElement), st = hudStat[w] || (hudStat[w] = { n: 0, sum: 0, max: 0 });
+      var t1 = performance.now(), ms = Math.round(t1 - t0), w = hudWhere(document.activeElement), st = hudStat[w] || (hudStat[w] = { n: 0, sum: 0, max: 0 });
       st.n++; st.sum += ms; st.max = Math.max(st.max, ms);
+      if (ms > 400) {
+        var why = {}; hudMarks.forEach(function (m) { if (m[0] > t0 - 800 && m[0] < t1) why[m[1]] = (why[m[1]] || 0) + 1; });
+        var ws = Object.keys(why).map(function (k) { return k + (why[k] > 1 ? '×' + why[k] : ''); });
+        hudSlow.unshift(ms + ' ' + w.slice(0, 12) + ': ' + (ws.length ? ws.join('، ') : 'ماكو شغل (رسم/ذاكرة)')); hudSlow = hudSlow.slice(0, 3);
+      }
       var rows = Object.keys(hudStat).sort(function (a, b) { return hudStat[b].sum / hudStat[b].n - hudStat[a].sum / hudStat[a].n; }).slice(0, 6);
-      hudEl.innerHTML = '<b>' + ms + 'ms</b> ' + esc(w) + '<br>' + rows.map(function (k) { var x = hudStat[k]; return esc(k) + ': ' + Math.round(x.sum / x.n) + ' (أكثر ' + x.max + ') ×' + x.n; }).join('<br>');
+      hudEl.innerHTML = '<b>' + ms + 'ms</b> ' + esc(w) + '<br>' + rows.map(function (k) { var x = hudStat[k]; return esc(k) + ': ' + Math.round(x.sum / x.n) + ' (أكثر ' + x.max + ') ×' + x.n; }).join('<br>') +
+        (hudSlow.length ? '<div class="hud-slow">🐢 ' + hudSlow.map(esc).join('<br>🐢 ') + '</div>' : '');
     }); });
   }
   function perfHud(on) {
@@ -4317,7 +4334,7 @@
     store('seen', l.slice(0, 30));
   }
   // «لأنك شفت…»: توصيات TMDB (الموجود منها بسينمانا) + الأعمال المشابهة من سينمانا
-  function whenIdle(fn) { if (Date.now() - keyAt < 900) setTimeout(function () { whenIdle(fn); }, 600); else fn(); }
+  function whenIdle(fn) { if (Date.now() - keyAt < 900) setTimeout(function () { whenIdle(fn); }, 600); else { hudMark('صف انضاف'); fn(); } }
   function becauseRows(box, me) {
     var seen = store('seen') || [], seeds = seen.slice(0, 3);
     if (!box || !seeds.length) return;
