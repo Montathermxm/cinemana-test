@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.3';
+  var VERSION = '2.6.4';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3170,16 +3170,80 @@
       });
     });
   }
+  // 💎 الفحص الكامل (مثل المجموعات): كل لغة × أفلام/مسلسلات، صفحة صفحة لحد GEM_MAXP، والحالة محفوظة (tc:gems3)
+  var GEM_LANGS = ['en', 'ko', 'es', 'tr', 'fr', 'ja', 'ar', 'hi', 'it', 'de', 'zh', 'fa', 'ru', 'pt'], GEM_MAXP = 10, GEM_MAX = 600;
+  function gemQ(kind, lg, pg) {
+    return kind === 'm' ? { with_original_language: lg, 'vote_average.gte': 7.3, 'vote_count.gte': 60, 'vote_count.lte': 3000, sort_by: 'vote_average.desc', page: pg }
+      : { with_original_language: lg, 'vote_average.gte': 7.6, 'vote_count.gte': 40, 'vote_count.lte': 2000, sort_by: 'vote_average.desc', page: pg };
+  }
+  function gemState() {
+    var S = store('tc:gems3');
+    if (!S || S.v !== 3) S = { v: 3, t: Date.now(), src: {}, n: 0, tot: 0, items: [] };
+    if (Date.now() - S.t > 7 * 864e5) { S.t = Date.now(); S.src = {}; S.n = 0; S.tot = 0; }   // كل أسبوع نعيد الفحص ونخلي اللي لگيناه
+    return S;
+  }
+  // للرئيسية: اللي لگيناه بالفحص الكامل، وإذا بعد ما انفحص نرجع للقائمة الأولى الخفيفة
+  function gemsHome() { var S = store('tc:gems3'); return S && S.items && S.items.length >= 20 ? Promise.resolve(S.items) : gemsList(); }
   function renderGems() {
-    var me = current;
-    view.innerHTML = '<div class="page"><div class="page-title">💎 جواهر مخفية</div><p class="hint" style="font-size:26px;color:#9fb0c2">أعمال تقييمها عالي بس محد سمع بيها — من كل اللغات.</p>' +
-      '<div class="grid" id="g"><div class="msg grid-wait">⏳ جاي أدور على الجواهر… (أول مرة تاخذ شوية)</div></div><div class="tm-credit">التقييمات من TMDB</div></div>';
-    gemsList().then(function (l) {
+    var me = current, sel = 'all', S = gemState(), have = {}, busy = false, done = false;
+    S.items.forEach(function (x) { have[x.nb] = 1; });
+    view.innerHTML = '<div class="page"><div class="page-title">💎 جواهر مخفية</div><p class="hint" style="font-size:26px;color:#9fb0c2">أعمال تقييمها عالي بس محد سمع بيها — من كل اللغات.</p><div class="chips" id="gmF">' +
+      [['all', 'الكل'], ['m', 'أفلام'], ['s', 'مسلسلات']].map(function (f) { return '<button class="f chip' + (f[0] === 'all' ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') +
+      '</div><div class="fbar" id="lfB" style="margin-top:14px"></div><div class="hint st-cnt" id="gmN" style="font-size:24px;color:#9fb0c2;margin:6px 0 16px"></div><div class="grid" id="g"></div><div class="tm-credit">التقييمات من TMDB</div></div>';
+    var ok = function (it) { return (sel === 'all' || (sel === 's') === !!it.series) && (!isKids() || kidsOk(it)); };
+    var f = store('lf:gem') || { sort: 'pop', year: '' }, plain = function () { return f.sort === 'pop' && !f.year; }, rgT = 0;
+    var shownHTML = function () { var l = lfApply(S.items.filter(ok), f); return l.length ? l.map(function (it) { return cardHTML(it); }).join('') : '<div class="msg grid-wait">' + (S.items.length ? 'ماكو شي بهالفلتر' + (done ? '' : ' (بعده يدور…)') : '⏳ جاي أدور على الجواهر…') + '</div>'; };
+    var counter = function () { var el = $('#gmN'); if (el) el.textContent = 'موجود بسينمانا: ' + S.items.length + ' عمل · فحصت ' + S.n + (S.tot ? ' من أصل ' + S.tot : '') + (done ? ' ✓ خلص الفحص' : ' … يكمل وانت تتصفح'); };
+    var add = function (list) {
+      var g = $('#g'); if (!g) return;
+      if (!plain()) { if (!rgT) rgT = setTimeout(function () { rgT = 0; if (current === me && $('#g')) regrid($('#g'), shownHTML()); }, 1500); return; }
+      var w = $('.grid-wait', g); if (w && list.some(ok)) w.remove();
+      var html = list.filter(ok).map(function (it) { return cardHTML(it); }).join('');
+      if (html) { g.insertAdjacentHTML('beforeend', html); bindCards(g); }
+    };
+    var draw = function () { remember(S.items); regrid($('#g'), shownHTML()); counter(); };
+    lfBind($('#lfB'), f, 'lf:gem', 'pop', draw);
+    var save = function () { if (S.items.length > GEM_MAX) S.items = S.items.slice(0, GEM_MAX); try { store('tc:gems3', S); } catch (e) { /* */ } };
+    // نختار المصدر (لغة × نوع) اللي انفحص منه أقل، صفحة وحدة كل مرة، ونوكف إذا طلعت من الصفحة أو تضغط أزرار
+    var next = function () {
+      var best = null;
+      GEM_LANGS.forEach(function (lg) { ['m', 's'].forEach(function (kind) {
+        var k = kind + lg, x = S.src[k] || (S.src[k] = { p: 0, tp: null });
+        if (x.p >= Math.min(GEM_MAXP, x.tp == null ? 1 : x.tp)) return;
+        if (!best || x.p < S.src[best].p) best = k;
+      }); });
+      return best;
+    };
+    var step = function () {
+      if (current !== me || busy) return;
+      if (Date.now() - keyAt < 900) { setTimeout(step, 900); return; }
+      var k = S.items.length >= GEM_MAX ? null : next();
+      if (!k) { done = true; counter(); if (!S.items.length) $('#g').innerHTML = '<div class="msg">ما لكيت شي هسه</div>'; return; }
+      var kind = k[0], lg = k.slice(1), X = S.src[k], pg = X.p + 1;
+      busy = true;
+      tmdb('discover/' + (kind === 'm' ? 'movie' : 'tv'), gemQ(kind, lg, pg), 7 * 864e5).then(function (d) {
+        if (X.tp == null) S.tot += d.total_results || 0;
+        X.tp = d.total_pages || 0; X.p = pg; S.n += (d.results || []).length;
+        return tmRow(d.results || [], kind === 'm' ? 'movie' : 'tv', 20);
+      }).then(function (l) {
+        busy = false;
+        var nw = l.filter(function (x) { if (have[x.nb]) return false; have[x.nb] = 1; return true; }).map(lite);
+        S.items = S.items.concat(nw); save();
+        if (current !== me) return;
+        remember(nw); add(nw); counter();
+        setTimeout(step, 150);
+      }).catch(function () { busy = false; X.p = pg; if (current === me) setTimeout(step, 1500); });
+    };
+    $$('#gmF .chip', view).forEach(function (b) {
+      b.onclick = function () { sel = b.getAttribute('data-f'); $$('#gmF .chip', view).forEach(function (c) { c.classList.toggle('on', c === b); }); draw(); };
+    });
+    // أول مرة: نبدي من القائمة الخفيفة القديمة (محفوظة) حتى الشاشة ما تبقى فارغة
+    (S.items.length ? Promise.resolve([]) : gemsList().catch(function () { return []; })).then(function (l0) {
+      if (l0.length) { S.items = l0.filter(function (x) { if (have[x.nb]) return false; have[x.nb] = 1; return true; }); save(); }
       if (current !== me) return;
-      remember(l); l = kidsFilter(l);
-      $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ما لكيت شي هسه</div>';
-      bindCards($('#g')); focus($('.card', view));
-    }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
+      draw(); focus($('#gmF .chip', view)); step();
+    });
+    draw(); focus($('#gmF .chip', view));
   }
 
   /* ================= 🏢 المجموعات: أفلام ومسلسلات حسب الشركة/المنصة (من TMDB، والموجود بسينمانا بس) =================
@@ -3401,7 +3465,7 @@
     if (R) ramadanSeries(R).then(function (l) { if (current !== me || l.length < 3) return; d1.innerHTML = rowHTML('🌙 مسلسلات رمضان ' + R.y, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d1); });
     setTimeout(function () {
       if (current !== me) return;
-      gemsList().then(function (l) {
+      gemsHome().then(function (l) {
         if (current !== me) return;
         var seen = {}; (store('seen') || []).forEach(function (x) { seen[x.nb] = 1; });
         l = l.filter(function (x) { return !seen[x.nb] && !store('pos:' + x.nb); });
