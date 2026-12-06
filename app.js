@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.4';
+  var VERSION = '2.6.5';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -355,8 +355,22 @@
     }
     return best;
   }
+  // الإعلان وشريطه: حركات ثابتة بدون ما نقيس كل عناصر الصفحة (كانت أبطأ ضغطة بالتلفزيون)
+  function heroMove(cur, dir) {
+    if (!cur || !cur.closest || !view.contains(cur)) return null;
+    var acts = cur.closest('.hero-acts');
+    if (acts) {
+      if (dir === 'down') return $('.strip .wide.cur') || $('.strip .wide');
+      if (dir === 'up') return cur;
+      var bs = $$('.f', acts), i = bs.indexOf(cur), n = dir === 'left' ? bs[i + 1] : bs[i - 1];   // RTL: اليسار = اللي بعده
+      return n || (dir === 'right' ? null : cur);
+    }
+    if (dir === 'up' && cur.closest('.strip')) return $('#heroPlay');
+    return null;
+  }
   function move(dir) {
     var cur0 = document.activeElement;
+    var hm = heroMove(cur0, dir); if (hm) { if (hm !== cur0) focus(hm); return; }
     if ((dir === 'left' || dir === 'right') && cur0 && !side.contains(cur0)) { var nb0 = rowNeighbor(cur0, dir); if (nb0) { focus(nb0); return; } }
     var cur = document.activeElement, list = moveList();
     if (!cur || list.indexOf(cur) < 0) { focus(firstContent() || list[0]); return; }
@@ -616,8 +630,7 @@
       if (loggedIn()) {
         Promise.all([accContinue().catch(function () { return []; }), accList(KIND.watchlist).catch(function () { return []; }), accList(KIND.favorites).catch(function () { return []; })]).then(function (a) {
           var box = $('#accRows'); if (!box || current !== me) return;
-          box.innerHTML = rowHTML('☁️ تابع المشاهدة من حسابك', a[0]) + rowHTML('☁️ المشاهدة لاحقاً', a[1]) + rowHTML('☁️ المفضلة', a[2]);
-          bindCards(box);
+          whenIdle(function () { if (current !== me) return; box.innerHTML = rowHTML('☁️ تابع المشاهدة من حسابك', a[0]) + rowHTML('☁️ المشاهدة لاحقاً', a[1]) + rowHTML('☁️ المفضلة', a[2]); bindCards(box); });
         });
       }
       if (banner.length) {
@@ -3470,7 +3483,7 @@
         var seen = {}; (store('seen') || []).forEach(function (x) { seen[x.nb] = 1; });
         l = l.filter(function (x) { return !seen[x.nb] && !store('pos:' + x.nb); });
         if (l.length < 4) return;
-        remember(l); d2.innerHTML = rowHTML('💎 جواهر مخفية', l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d2);
+        remember(l); whenIdle(function () { if (current !== me) return; d2.innerHTML = rowHTML('💎 جواهر مخفية', l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d2); });
       }).catch(function () {});
     }, 2500);
   }
@@ -4242,6 +4255,7 @@
     store('seen', l.slice(0, 30));
   }
   // «لأنك شفت…»: توصيات TMDB (الموجود منها بسينمانا) + الأعمال المشابهة من سينمانا
+  function whenIdle(fn) { if (Date.now() - keyAt < 900) setTimeout(function () { whenIdle(fn); }, 600); else fn(); }
   function becauseRows(box, me) {
     var seen = store('seen') || [], seeds = seen.slice(0, 3);
     if (!box || !seeds.length) return;
@@ -4258,8 +4272,7 @@
         if (current !== me) return;
         var u = {}, l = r[0].concat(r[1]).filter(function (x) { if (skip[x.nb] || u[x.nb] || x.nb === s.nb) return false; u[x.nb] = 1; return true; });
         if (l.length < 3) return;
-        d.innerHTML = rowHTML('🧠 لأنك شفت «' + s.title + '»', l.slice(0, 20));
-        bindCards(d);
+        whenIdle(function () { d.innerHTML = rowHTML('🧠 لأنك شفت «' + s.title + '»', l.slice(0, 20)); bindCards(d); });
       });
     });
   }

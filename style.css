@@ -502,3 +502,6 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 .tvx .row, .tvx .strip { overflow: hidden; }
 /* تدرج الإعلان ونصه (ظل النص ثقيل بالرسم) كل واحد بطبقة: النزول للصفوف ما يعيد رسمهم */
 .hero::after, .hero-info { transform: translateZ(0); }
+/* 2.6.5 أزرار الإعلان: كل زر بطبقة، فإطار التحديد ما يعيد رسم عنوان الإعلان وظلّه */
+.hero-acts .btn { will-change: transform; }
+.hero-title { text-shadow: 0 2px 6px rgba(0,0,0,.6); }
