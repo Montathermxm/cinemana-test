@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.7';
+  var VERSION = '2.6.8';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -670,12 +670,15 @@
           var b = banner[i];
           stripCur(i);
           heroImg(host(b.img));
-          $('#heroInfo').innerHTML = '<div class="hero-tag">الإصدارات الجديدة</div>' +
-            '<div class="hero-title">' + esc(b.title) + '</div>' +
-            '<div class="hero-meta">' + (b.stars ? '<span class="imdb"><b>IMDb</b>' + esc(b.stars) + '</span>' : '') +
-            (b.year ? '<span>' + esc(b.year) + '</span>' : '') + (b.cats.length ? '<span>' + esc(b.cats.slice(0, 3).join('، ')) + '</span>' : '') + '</div>' +
-            '<div class="hero-desc">' + esc(b.desc) + '</div>' +
-            '<div class="hero-acts"><button class="f btn" id="heroPlay">▶ شاهد الآن</button><button class="f btn alt" id="heroInfoBtn">التفاصيل</button></div>';
+          var hi = $('#heroInfo'); if (!hi) return;
+          if (!$('#heroPlay', hi)) {
+            hi.innerHTML = '<div class="hero-tag">الإصدارات الجديدة</div><div class="hero-title"></div><div class="hero-meta"></div><div class="hero-desc"></div>' +
+              '<div class="hero-acts"><button class="f btn" id="heroPlay">▶ شاهد الآن</button><button class="f btn alt" id="heroInfoBtn">التفاصيل</button></div>';
+          }
+          $('.hero-title', hi).textContent = b.title || '';
+          $('.hero-meta', hi).innerHTML = (b.stars ? '<span class="imdb"><b>IMDb</b>' + esc(b.stars) + '</span>' : '') +
+            (b.year ? '<span>' + esc(b.year) + '</span>' : '') + (b.cats.length ? '<span>' + esc(b.cats.slice(0, 3).join('، ')) + '</span>' : '');
+          $('.hero-desc', hi).textContent = b.desc || '';
           $('#heroPlay').onclick = function () { if (b.series || b.root) openDetails(b.nb, true); else play(b, resumePos(b.nb)); };
           $('#heroInfoBtn').onclick = function () { openDetails(b.nb, b.series); };
           schedulePreview(b, $('#heroVid'), 4000);
@@ -3052,15 +3055,25 @@
     });
     return Promise.all(jobs).then(function (r) { var o = []; r.forEach(function (l) { o = o.concat(l); }); return o; });
   }
+  function isPlayDesc(d) {
+    d = String(d || '').replace(/ه(?=\s|$|[.,،])/g, 'ة');
+    if (!/مسرحي/.test(d)) return false;
+    if (/^\s*(ال)?مسرحي[ةه]/.test(d)) return true;   // الوصف يبدي بـ «مسرحية …»
+    if (/(أحداث|احداث|قصة|فكرة|تدور|تحكي|تتناول|هذه|في|بطل|أبطال|ابطال|بطولة) (ال)?مسرحي[ةه]/.test(d)) return true;
+    if (/مسرحي[ةه] (كوميدي|اجتماعي|عراقي|مصري|كويتي|خليجي|سوري|لبناني|سعودي|غنائي|استعراضي|ساخر|هزلي|من|بطولة|تأليف|إخراج|اخراج|تدور|تحكي|عن)/.test(d)) {
+      return !/(فرقة|الفرقة|فرق) مسرحي/.test(d) && !/^\s*(فيلم|فلم)/.test(d);
+    }
+    return false;
+  }
   function isPlayTxt(x) {
     var t = [x.title, x.raw && x.raw.other_title, (x.cats || []).join(' ')].join(' ');
     return /مسرح/.test(t) || /\b(stage play|theat(er|re)|the play)\b/i.test(String(x.en || ''));
   }
   function playsList(onProg) {
-    var c = store('tc:plays6');
-    if (c && c.v && !c.v.length) store('tc:plays6', null);   // نتيجة فارغة ما نحفظها
-    try { store('tc:plays5', null); } catch (e) { /* القديم */ }
-    return tmCached('plays6', 3 * 864e5, function () {
+    var c = store('tc:plays7');
+    if (c && c.v && !c.v.length) store('tc:plays7', null);   // نتيجة فارغة ما نحفظها
+    try { store('tc:plays5', null); store('tc:plays6', null); } catch (e) { /* القديم */ }
+    return tmCached('plays7', 3 * 864e5, function () {
       // ١) سينمانا: كل عنوان بيه «مسرحية»
       var cin = function (type) {
         var out = [];
@@ -3109,8 +3122,9 @@
           out.push(o);
         };
         r[0].concat(r[1], r[5]).forEach(function (x) {
-          // نتيجة بحث «مسرحية» نقبلها بس إذا الكلمة بالعنوان أو بالتصنيف (الوصف لا: أفلام «عن» فرقة مسرحية مو مسرحيات)
-          if (!isPlayTxt(x)) return;
+          // نتيجة بحث «مسرحية» نقبلها إذا الكلمة بالعنوان أو بالتصنيف، أو الوصف يقدّم العمل نفسه كمسرحية («مسرحية كوميدية…»، «تدور أحداث المسرحية…»)
+          // (مو أفلام «عن» فرقة مسرحية)
+          if (!isPlayTxt(x) && !isPlayDesc(x.desc)) return;
           var w = wdMap[playKey(x.title)]; if (w) w.used = 1;
           add(x, w ? regOfCountry(w.c) : '');
         });
@@ -3130,7 +3144,7 @@
             var found = function (x) {
               var t = playKey(x.title), o = playKey(x.raw && x.raw.other_title);
               if (t !== k && o !== k) return false;
-              if (isPlayTxt(x) || /مسرح/.test(String(x.desc || ''))) return true;
+              if (isPlayTxt(x) || isPlayDesc(x.desc) || /مسرح/.test(String(x.desc || ''))) return true;
               return !!(w.y && x.year && Math.abs(+x.year - w.y) <= 1);
             };
             return Promise.all(['movies', 'series'].map(function (type) {
