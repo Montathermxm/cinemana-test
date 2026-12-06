@@ -487,3 +487,8 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 .det .meta .age { font-weight: 700; padding: 2px 12px; border-radius: 8px; border: 2px solid currentColor; }
 .agel { color: #7ee787; } .agem { color: #f2cc60; } .ageh { color: #ff7b72; }
 .ageb { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.75); color: #fff; font-size: 20px; font-weight: 700; padding: 3px 10px; border-radius: 8px; }
+
+/* المجموعات */
+.studios { grid-template-columns: repeat(4, 1fr); }
+.st-t { min-height: 170px; text-align: center; }
+.st-t b { font-size: 38px; }

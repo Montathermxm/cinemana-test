@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.4';
+  var VERSION = '2.5.5';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3139,6 +3139,72 @@
     }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
   }
 
+  /* ================= 🏢 المجموعات: أفلام ومسلسلات حسب الشركة/المنصة (من TMDB، والموجود بسينمانا بس) =================
+     m: شركات أفلام (with_companies)، mp: منصة عرض للأفلام (with_watch_providers، أمريكا)، tv: شبكات (with_networks)، tc: شركات مسلسلات */
+  var STUDIOS = [
+    { k: 'marvel', n: 'Marvel', i: '🦸', c: '#e23636', m: '420', tc: '420' },
+    { k: 'dc', n: 'DC', i: '🦇', c: '#0476f2', m: '128064|9993|429', tc: '128064|9993' },
+    { k: 'disney', n: 'Disney', i: '🏰', c: '#113ccf', m: '2', tv: '2739' },
+    { k: 'pixar', n: 'Pixar', i: '💡', c: '#2a9d8f', m: '3' },
+    { k: 'dreamworks', n: 'DreamWorks', i: '🌙', c: '#4a6fa5', m: '521' },
+    { k: 'apple', n: 'Apple TV+', i: '🍎', c: '#555', mp: '350', tv: '2552' },
+    { k: 'netflix', n: 'Netflix', i: '🎬', c: '#b20710', mp: '8', tv: '213' },
+    { k: 'hbo', n: 'HBO', i: '📺', c: '#5b2c83', tv: '49' },
+    { k: 'prime', n: 'Prime Video', i: '📦', c: '#00a8e1', mp: '9', tv: '1024' },
+    { k: 'warner', n: 'Warner Bros.', i: '🛡️', c: '#1d3f8f', m: '174' },
+    { k: 'universal', n: 'Universal', i: '🌍', c: '#2b4a6f', m: '33' },
+    { k: 'paramount', n: 'Paramount', i: '⛰️', c: '#0064ff', m: '4' },
+    { k: 'mgm', n: 'MGM', i: '🦁', c: '#a07c2c', m: '21' },
+    { k: 'sony', n: 'Sony Pictures', i: '🎞️', c: '#333', m: '34' },
+    { k: 'lionsgate', n: 'Lionsgate', i: '⭐', c: '#8a6d3b', m: '1632' },
+    { k: 'a24', n: 'A24', i: '🅰️', c: '#222', m: '41077' }
+  ];
+  function renderStudios() {
+    view.innerHTML = '<div class="page"><div class="page-title">🏢 المجموعات</div><p class="hint" style="font-size:26px;color:#9fb0c2">أفلام ومسلسلات حسب الشركة اللي سوّتها أو المنصة اللي عرضتها، والموجود بسينمانا بس.</p><div class="disc studios">' +
+      STUDIOS.map(function (st) { return '<button class="f disc-t st-t" data-k="' + st.k + '" style="background:linear-gradient(135deg,' + st.c + ',#101821)"><i>' + st.i + '</i><b dir="ltr">' + esc(st.n) + '</b></button>'; }).join('') + '</div></div>';
+    $$('.st-t', view).forEach(function (b) {
+      b.onclick = function () { var k = b.getAttribute('data-k'); go(function () { renderStudio(k); }); };
+    });
+    focus($('.st-t', view));
+  }
+  function studioList(st) {
+    // 4 طلبات TMDB بالأكثر (صفحتين أفلام + صفحتين مسلسلات)، والنتيجة تنحفظ أسبوع
+    return tmCached('st:' + st.k, 7 * 864e5, function () {
+      var reqs = [];
+      [1, 2].forEach(function (pg) {
+        if (st.m || st.mp) reqs.push(tmdb('discover/movie', st.m ? { with_companies: st.m, sort_by: 'popularity.desc', 'vote_count.gte': 50, page: pg } :
+          { with_watch_providers: st.mp, watch_region: 'US', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': 50, page: pg }).then(function (d) { return (d.results || []).map(function (x) { x.media_type = 'movie'; return x; }); }).catch(function () { return []; }));
+        if (st.tv || st.tc) reqs.push(tmdb('discover/tv', st.tv ? { with_networks: st.tv, sort_by: 'popularity.desc', 'vote_count.gte': 30, page: pg } : { with_companies: st.tc, sort_by: 'popularity.desc', 'vote_count.gte': 30, page: pg })
+          .then(function (d) { return (d.results || []).map(function (x) { x.media_type = 'tv'; return x; }); }).catch(function () { return []; }));
+      });
+      return Promise.all(reqs).then(function (rs) {
+        var all = [].concat.apply([], rs).sort(function (a, b) { return (b.popularity || 0) - (a.popularity || 0); });
+        return tmRow(all, null, 50).then(function (l) { return l.map(lite); });
+      });
+    });
+  }
+  function renderStudio(k) {
+    var st = STUDIOS.filter(function (x) { return x.k === k; })[0]; if (!st) return;
+    var me = current, sel = 'all';
+    view.innerHTML = '<div class="page"><div class="page-title">' + st.i + ' <bdi>' + esc(st.n) + '</bdi></div><div class="chips" id="stF">' +
+      [['all', 'الكل'], ['m', 'أفلام'], ['s', 'مسلسلات']].map(function (f) { return '<button class="f chip' + (f[0] === 'all' ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') +
+      '</div><div class="grid" id="g"><div class="msg grid-wait">⏳ جاي أجيب أعمال ' + esc(st.n) + '… (أول مرة تاخذ شوية، بعدين فوري)</div></div><div class="tm-credit">القوائم من TMDB</div></div>';
+    studioList(st).then(function (l) {
+      if (current !== me) return;
+      remember(l);
+      var draw = function () {
+        var x = l.filter(function (it) { return sel === 'all' || (sel === 's') === !!it.series; });
+        $('#g').innerHTML = x.length ? x.map(function (it) { return cardHTML(it); }).join('') : '<div class="msg">ماكو شي من ' + esc(st.n) + ' بسينمانا هسه</div>';
+        bindCards($('#g'));
+      };
+      draw();
+      $$('#stF .chip', view).forEach(function (b) {
+        b.onclick = function () { sel = b.getAttribute('data-f'); $$('#stF .chip', view).forEach(function (c) { c.classList.toggle('on', c === b); }); draw(); };
+      });
+      focus($('#stF .chip', view));
+    }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
+  }
+
   /* ================= 🌙 مسلسلات رمضان ================= */
   var RAMADAN = { 2027: '2027-02-08', 2028: '2028-01-28', 2029: '2029-01-16', 2030: '2030-01-06' };
   function ramadanNow() {
@@ -3184,7 +3250,7 @@
     var R = ramadanNow();
     var tiles = [['actors', '🎭', 'الممثلين', 'عرب وأجانب، حسب الشهرة'], ['plays', '🎪', 'المسرحيات', 'مصرية، خليجية، عراقية، شامية'],
       ['tmach', '⏳', 'آلة الزمن', 'اختار سنة وشوف شنو جان ينعرض'], ['six', '🔗', 'ست خطوات', 'الطريق بين أي ممثلين'],
-      ['gems', '💎', 'جواهر مخفية', 'تقييم عالي ومحد سمع بيها'], ['ramadan', '🌙', 'رمضان ' + (R ? R.y : 2027), R && R.days > 0 ? 'باقي ' + R.days + ' يوم' : 'مسلسلات الموسم']];
+      ['gems', '💎', 'جواهر مخفية', 'تقييم عالي ومحد سمع بيها'], ['studios', '🏢', 'المجموعات', 'حسب الشركة: مارفل، ديزني، Apple TV+…'], ['ramadan', '🌙', 'رمضان ' + (R ? R.y : 2027), R && R.days > 0 ? 'باقي ' + R.days + ' يوم' : 'مسلسلات الموسم']];
     view.innerHTML = '<div class="page"><div class="page-title">✨ اكتشف</div><div class="disc">' + tiles.map(function (t) {
       return '<button class="f disc-t" data-d="' + t[0] + '"><i>' + t[1] + '</i><b>' + t[2] + '</b><span>' + t[3] + '</span></button>';
     }).join('') + '</div></div>';
@@ -3192,7 +3258,7 @@
       b.onclick = function () {
         var d = b.getAttribute('data-d');
         go({ actors: function () { renderActors(); }, plays: function () { renderPlays(); }, tmach: function () { renderTimeMachine(); },
-          six: function () { renderSixDeg(); }, gems: renderGems, ramadan: renderRamadan }[d]);
+          six: function () { renderSixDeg(); }, gems: renderGems, studios: renderStudios, ramadan: renderRamadan }[d]);
       };
     });
     focus($('.disc-t', view));
