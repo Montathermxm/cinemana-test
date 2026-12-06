@@ -503,3 +503,6 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 /* تدرج الإعلان ونصه (ظل النص ثقيل بالرسم) كل واحد بطبقة: النزول للصفوف ما يعيد رسمهم */
 .hero::after, .hero-info { transform: translateZ(0); }
 #perfHud .hud-slow { margin-top: 6px; color: #ffb37a; }
+/* 2.7.0 شريط الإعلان: صورة كل كارت بطبقة لحالها (بزواياها، بدون قص من الأب)، فإطار التحديد ما يعيد تصغير صورة الإعلان الكبيرة بكل ضغطة */
+.wide { overflow: visible; }
+.wide img { border-radius: 14px; will-change: transform; }
