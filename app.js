@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.3';
+  var VERSION = '2.5.4';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -364,7 +364,13 @@
     while (view.firstChild) frag.appendChild(view.firstChild);
     return s;
   }
-  function go(render) { stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); current = render; lastContentFocus = null; view._typing = null; render(); }
+  // الصفحات المحفوظة (شبكة كاملة بصورها) تاخذ ذاكرة: نخلي آخر 3 بس كما هي، والأقدم ترجع تنرسم إذا رجعتلها
+  function trimStack() {
+    var n = 0;
+    for (var i = stack.length - 1; i >= 0; i--) if (typeof stack[i] !== 'function' && ++n > 3) stack[i] = stack[i].render;
+    dropCardQ();   // كروت الصفحة اللي طلعنا منها: ترجع تنحسب إذا رجعنا إلها
+  }
+  function go(render) { stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); trimStack(); current = render; lastContentFocus = null; view._typing = null; render(); }
   function back() {
     if (!stack.length) return false;
     stopPreview(); cancelPre(); var e = stack.pop(); view._typing = null;
@@ -374,6 +380,7 @@
     view.scrollTop = e.top;
     if (e.focus && view.contains(e.focus)) e.focus.focus(); else focus($('.f', view));
     view.scrollTop = e.top;
+    tmQueueCards(view);
     return true;
   }
   function setNav(name) { $$('.nav').forEach(function (t) { t.classList.toggle('on', t.getAttribute('data-tab') === name); }); }
@@ -396,7 +403,7 @@
     ramadan: function () { renderRamadan(); }
   };
   function openTab(name) {
-    stopPreview(); cancelPre(); clearTimeout(heroT); stack = []; setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
+    stopPreview(); cancelPre(); clearTimeout(heroT); stack = []; dropCardQ(); setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
     view.scrollTop = 0; current();
   }
 
@@ -416,7 +423,10 @@
     items = kidsFilter(items);
     if (!items.length) return '';
     var mid = '';
-    if (more) { mid = 'm' + (++moreSeq); MORE[mid] = { title: title, more: more }; }
+    if (more) {
+      mid = 'm' + (++moreSeq); MORE[mid] = { title: title, more: more };
+      if (moreSeq % 50 === 0) for (var k in MORE) if (+k.slice(1) < moreSeq - 300) delete MORE[k];   // أزرار صفحات قديمة: ما نخليها تتراكم
+    }
     return '<div class="row"><div class="row-h"><h2>' + esc(title) + '</h2>' +
       (mid ? '<button class="f more-btn" data-more="' + mid + '">عرض المزيد ‹</button>' : '') + '</div><div class="cards">' +
       items.map(function (x) { return cardHTML(x); }).join('') +
@@ -2352,7 +2362,7 @@
       var m = tmMatches(), ks = Object.keys(m);
       if (ks.length > 2500) ks.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); }).slice(0, ks.length - 2000).forEach(function (k) { delete m[k]; });
       store('tmMatch', m);
-    }, 2000);
+    }, 12000);
   }
   function tmRec(it) { var r = it && tmMatches()[it.root || it.nb]; return r && !r.none ? r : null; }
   function tmPick(list, titles, y, kind) {
@@ -2459,6 +2469,7 @@
 
   /* ---- شارة تقييم TMDB على الكروت: نطابق الكروت الظاهرة بالخلفية وبهدوء ---- */
   var tmCardQ = [], tmCardBusy = 0, tmCardN = 0;
+  function dropCardQ() { tmCardQ.forEach(function (c) { c._tm = 0; }); tmCardQ = []; }
   function tmBadge(r) {
     if (!r || !r.n) return '';
     return '<span class="tmdb' + (r.n < 50 ? ' few' : '') + '" title="TMDB"><b>TMDB</b>' + r.v.toFixed(1) + '</span>';
@@ -2472,10 +2483,14 @@
       if (tmMatches()[it.root || it.nb]) return;   // سبق وما لكيناه
       tmCardQ.push(c);
     });
+    if (tmCardN >= 500) dropCardQ();   // وصلنا الحد: لا نخلي كروت معلّگة بالذاكرة
+    else if (tmCardQ.length > 80) { tmCardQ.slice(0, tmCardQ.length - 80).forEach(function (c) { c._tm = 0; }); tmCardQ = tmCardQ.slice(-80); }   // بس الأحدث (اللي قدامك)
     tmCardPump();
   }
   function tmPutBadge(c, r) { var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r)); }
+  var keyAt = 0;   // آخر ضغطة زر: وقت التنقل نأجل شغل الخلفية حتى الحركة تبقى خفيفة
   function tmCardPump() {
+    if (Date.now() - keyAt < 900) { clearTimeout(tmCardPump._t); tmCardPump._t = setTimeout(tmCardPump, 900); return; }
     while (tmCardBusy < 2 && tmCardQ.length && tmCardN < 500) {
       var c = tmCardQ.pop();   // الأحدث أول (اللي قدامك هسه)
       if (!document.body.contains(c)) continue;
@@ -4343,6 +4358,7 @@
 
   /* ================= keys ================= */
   document.addEventListener('keydown', function (e) {
+    keyAt = Date.now();
     var k = e.keyCode, inPlayer = !P.el.hidden, act = document.activeElement;
     var isBack = k === KEY.BACK || k === KEY.ESC || (k === KEY.BKSP && (!act || act.tagName !== 'INPUT') && !(view._typing && $('.kb', view)));
 
@@ -4447,7 +4463,8 @@
   });
   $$('.nav').forEach(function (t) { t.onclick = function () { openTab(t.getAttribute('data-tab')); }; });
   document.addEventListener('webOSRelaunch', function () { if (!P.el.hidden) closePlayer(); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden && !P.el.hidden) { savePos(); P.v.pause(); } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && tmSaveT) { clearTimeout(tmSaveT); tmSaveT = 0; try { store('tmMatch', tmMatches()); } catch (e) { /* */ } }
+    if (document.hidden && !P.el.hidden) { savePos(); P.v.pause(); } });
 
   // شاشة البداية: تبقى 2.7 ثانية أقل شي (حتى تبين الحركة وكتابة «تصميم منتظر & Claude») وأكثر شي 3.2، أو بأي زر
   (function () {
