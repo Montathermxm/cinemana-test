@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.6';
+  var VERSION = '2.6.7';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -304,6 +304,7 @@
       if (PV.el || PV.t) stopPreview();
       var row = el.closest('.row') || el.closest('.eps-wrap');
       // نفس الصف (يمين/يسار): ما نحرك الصفحة عمودياً، بس الصف نفسه بالسطر الجاي (أخف بكثير على التلفزيون)
+      if (row !== lastRow && TVX) setTimeout(lazyIdle, 0);
       if (!row || row !== lastRow || center) {
         try { (row || el).scrollIntoView({ block: center || row ? 'center' : 'nearest', inline: 'nearest' }); }
         catch (e) { el.scrollIntoView(false); }
@@ -371,6 +372,7 @@
   function move(dir) {
     var cur0 = document.activeElement;
     var hm = heroMove(cur0, dir); if (hm) { if (hm !== cur0) focus(hm); return; }
+    if (dir === 'down' && TVX) lazyNear(true);
     if ((dir === 'left' || dir === 'right') && cur0 && !side.contains(cur0)) { var nb0 = rowNeighbor(cur0, dir); if (nb0) { focus(nb0); return; } }
     var cur = document.activeElement, list = moveList();
     if (!cur || list.indexOf(cur) < 0) { focus(firstContent() || list[0]); return; }
@@ -505,6 +507,36 @@
     });
   }
 
+  // 🧱 التلفزيون: صفوف الرئيسية البعيدة تبقى بمكانها وبنفس ارتفاعها، بس كروتها ما ترتسم لحد ما تقرب عليها (صفين قبل)
+  // الكروت محفوظة كنص (LZ) حتى لو رجعت للصفحة من الصفحات المحفوظة (snapView)
+  var LZ = {}, lzSeq = 0, LZ_AHEAD = 1100;
+  function lazyRows(root) {
+    if (!TVX) return;
+    var lim = window.innerHeight + LZ_AHEAD, cut = [];
+    $$('.row > .cards:not(.st-row)', root).forEach(function (cs) {
+      if (cs.hasAttribute('data-lz')) return;
+      var r = cs.getBoundingClientRect();
+      if (r.top > lim) cut.push([cs, r.height]);
+    });
+    cut.forEach(function (c) {
+      var cs = c[0], id = 'z' + (++lzSeq);
+      LZ[id] = cs.innerHTML; cs.setAttribute('data-lz', id); cs.style.height = c[1] + 'px'; cs.innerHTML = '';
+    });
+    var ks = Object.keys(LZ); if (ks.length > 400) ks.slice(0, ks.length - 400).forEach(function (k) { delete LZ[k]; });
+  }
+  // نرسم وقت ما توكف (مو بنفس الضغطة)؛ وإذا صف فارغ صار قريب كلش (الضغطة الجاية) نرسمه فوراً
+  function lazyIdle() { if (!TVX) return; if (Date.now() - keyAt < 400) { clearTimeout(lazyIdle._t); lazyIdle._t = setTimeout(lazyIdle, 400); return; } lazyNear(); }
+  function lazyNear(near) {
+    if (!TVX) return;
+    var lim = window.innerHeight + (near ? 150 : LZ_AHEAD);
+    $$('.cards[data-lz]', view).forEach(function (cs) {
+      if (cs.getBoundingClientRect().top > lim) return;
+      var id = cs.getAttribute('data-lz'), h = LZ[id];
+      cs.removeAttribute('data-lz'); cs.style.height = '';
+      if (h == null) return;
+      cs.innerHTML = h; bindCards(cs);
+    });
+  }
   function bindCards(root) {
     $$('[data-more]', root || view).forEach(function (c) {
       if (c._b) return; c._b = 1;
@@ -623,7 +655,7 @@
       if (lm.length) html += rowHTML('أحدث الأفلام', lm, 'movies');
       if (ls.length) html += rowHTML('أحدث المسلسلات', ls, 'series');
       view.innerHTML = html + '<div style="height:80px"></div>';
-      bindCards(); bindStudioTiles(view);
+      bindCards(); bindStudioTiles(view); lazyRows(view);
       if (window.__homeReady) window.__homeReady();
       becauseRows($('#becRows'), me);
       extraHomeRows($('#xRows'), me);
@@ -4914,6 +4946,7 @@
     if (profiles().length <= 1) setTimeout(function () { openDetails(ra.nb, ra.series); }, 300);
   })();
   // إذا نزلت للصفوف، نوقف معاينة الواجهة
+  var lzT = 0; view.addEventListener('scroll', function () { if (TVX && !lzT) lzT = setTimeout(function () { lzT = 0; lazyIdle(); }, 200); });
   view.addEventListener('scroll', function () { if (PV.el && view.scrollTop > 380 && $('#heroVid') && $('#heroVid').contains(PV.el)) stopPreview(); });
   setTimeout(devAuto, 4500);
   setTimeout(checkNewEpisodes, 8000);
