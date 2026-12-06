@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.8';
+  var VERSION = '2.5.9';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -278,6 +278,7 @@
     var L = layer();
     return $$('.f, input', L).filter(function (el) { return visible(el) && (L !== document.body || !$('#player').contains(el)); });
   }
+  var lastRow = null;
   function focus(el, center) {
     if (!el) return;
     el.focus();
@@ -286,8 +287,12 @@
     if (el.closest('.hero') || el.closest('.strip')) { view.scrollTop = 0; }
     else {
       var row = el.closest('.row') || el.closest('.eps-wrap');
-      try { (row || el).scrollIntoView({ block: center || row ? 'center' : 'nearest', inline: 'nearest' }); }
-      catch (e) { el.scrollIntoView(false); }
+      // نفس الصف (يمين/يسار): ما نحرك الصفحة عمودياً، بس الصف نفسه بالسطر الجاي (أخف بكثير على التلفزيون)
+      if (!row || row !== lastRow || center) {
+        try { (row || el).scrollIntoView({ block: center || row ? 'center' : 'nearest', inline: 'nearest' }); }
+        catch (e) { el.scrollIntoView(false); }
+      }
+      lastRow = row;
     }
     try { el.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* old webOS */ }
     var g = el.closest('.grid');
@@ -320,7 +325,21 @@
     }
     return out;
   }
+  // يمين/يسار داخل صف كروت: الجار مباشرة (بدل ما نقيس كل عناصر الصفحة بكل ضغطة)
+  function rowNeighbor(cur, dir) {
+    var p = cur.parentNode; if (!p || !p.classList || !p.classList.contains('cards')) return null;
+    var a = cur.getBoundingClientRect(), cands = [cur.previousElementSibling, cur.nextElementSibling], best = null;
+    for (var i = 0; i < 2; i++) {
+      var el = cands[i]; if (!el || !el.classList.contains('f') || el.offsetParent === null) continue;
+      var r = el.getBoundingClientRect();
+      if (Math.abs((r.top + r.bottom) / 2 - (a.top + a.bottom) / 2) > a.height / 2) continue;
+      if (dir === 'left' ? r.right <= a.left + 1 : r.left >= a.right - 1) best = el;
+    }
+    return best;
+  }
   function move(dir) {
+    var cur0 = document.activeElement;
+    if ((dir === 'left' || dir === 'right') && cur0 && !side.contains(cur0)) { var nb0 = rowNeighbor(cur0, dir); if (nb0) { focus(nb0); return; } }
     var cur = document.activeElement, list = moveList();
     if (!cur || list.indexOf(cur) < 0) { focus(firstContent() || list[0]); return; }
     var inSide = side.contains(cur);
@@ -473,12 +492,12 @@
   function cardFocus() {
     var c = this; clearTimeout(cfT); stopSprite();
     cfT = setTimeout(function () {
-      if (document.activeElement !== c) return;
+      if (document.activeElement !== c || Date.now() - keyAt < 900) return;
       var nb = c.getAttribute('data-nb'), it = cache[nb] || {}, id = it.root || nb, ser = c.getAttribute('data-series') === '1' || !!it.root;
       api('allVideoInfo/id/' + id).catch(function () {});
       if (ser) api('videoSeason/id/' + id).catch(function () {});
       else api('transcoddedFiles/id/' + nb, 10 * 60e3).catch(function () {});
-    }, 500);
+    }, 1000);
     if (spriteOn() && c.getAttribute('data-series') !== '1') spT = setTimeout(function () { if (document.activeElement === c) startSprite(c); }, 1000);
   }
   function startSprite(c) {

@@ -80,7 +80,7 @@ bdi { unicode-bidi: isolate; }
 
 .f:focus { outline: none; }
 .card:focus .poster, .wide:focus { box-shadow: 0 0 0 5px #fff; transform: scale(1.06); }
-.card .poster, .wide { transition: transform .1s; }
+/* بلا حركة تكبير: كل ضغطة سهم چانت ترسم 6 فريمات؛ بالتلفزيون التكبير الفوري أخف بالنص */
 .card:focus .poster, .wide:focus { will-change: transform; }   /* طبقة GPU بس للمحدد، مو لكل الكروت */
 .btn:focus { box-shadow: 0 0 0 4px #fff; transform: scale(1.05); }
 .chip:focus, .ep:focus { box-shadow: 0 0 0 4px #fff; }
