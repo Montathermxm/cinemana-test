@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.0';
+  var VERSION = '2.6.1';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -284,8 +284,9 @@
     el.focus();
     if (side.contains(el)) return;
     if (P && P.el && P.el.contains(el)) { resetScroll(); return; }
-    if (el.closest('.hero') || el.closest('.strip')) { view.scrollTop = 0; }
+    if (el.closest('.hero') || el.closest('.strip')) { if (view.scrollTop) view.scrollTop = 0; }
     else {
+      if (PV.el || PV.t) stopPreview();
       var row = el.closest('.row') || el.closest('.eps-wrap');
       // نفس الصف (يمين/يسار): ما نحرك الصفحة عمودياً، بس الصف نفسه بالسطر الجاي (أخف بكثير على التلفزيون)
       if (!row || row !== lastRow || center) {
@@ -604,8 +605,8 @@
       if (banner.length) {
         var setHero = function (i) {
           var b = banner[i];
-          $$('.strip .wide').forEach(function (w, k) { w.classList.toggle('cur', k === i); });
-          $('#heroBg').style.backgroundImage = 'url("' + host(b.img).replace(/"/g, '%22') + '")';
+          stripCur(i);
+          heroImg(host(b.img));
           $('#heroInfo').innerHTML = '<div class="hero-tag">الإصدارات الجديدة</div>' +
             '<div class="hero-title">' + esc(b.title) + '</div>' +
             '<div class="hero-meta">' + (b.stars ? '<span class="imdb"><b>IMDb</b>' + esc(b.stars) + '</span>' : '') +
@@ -614,14 +615,25 @@
             '<div class="hero-acts"><button class="f btn" id="heroPlay">▶ شاهد الآن</button><button class="f btn alt" id="heroInfoBtn">التفاصيل</button></div>';
           $('#heroPlay').onclick = function () { if (b.series || b.root) openDetails(b.nb, true); else play(b, resumePos(b.nb)); };
           $('#heroInfoBtn').onclick = function () { openDetails(b.nb, b.series); };
-          schedulePreview(b, $('#heroVid'), 2500);
+          schedulePreview(b, $('#heroVid'), 4000);
         };
-        $$('.strip .wide').forEach(function (w) {
+        var wides = $$('.strip .wide'), curW = -1;
+        var stripCur = function (i) { if (curW === i) return; if (wides[curW]) wides[curW].classList.remove('cur'); if (wides[i]) wides[i].classList.add('cur'); curW = i; };
+        // صورة الإعلان: نفكها بالخلفية (decode) وبعدين نبدلها، حتى ما توكف الشاشة وقت الرسم
+        var heroTok = 0, heroImg = function (url) {
+          var tok = ++heroTok, bg = $('#heroBg'); if (!bg) return;
+          var im = new Image(); im.decoding = 'async'; im.alt = '';
+          var put = function () { if (tok !== heroTok || !document.body.contains(bg)) return; bg.innerHTML = ''; bg.appendChild(im); };
+          im.onerror = function () {};
+          im.src = url;
+          if (im.decode) im.decode().then(put, function () {}); else im.onload = put;
+        };
+        wides.forEach(function (w) {
           var i = +w.getAttribute('data-i');
           // صورة الخلفية بحجم الشاشة ثقيلة على التلفزيون: الإطار يتحرك فوري، والصورة بعد ما توكف 350ms
           w._onFocus = function () {
-            $$('.strip .wide').forEach(function (x) { x.classList.toggle('cur', x === w); });
-            clearTimeout(heroSetT); heroSetT = setTimeout(function () { if (document.activeElement === w) setHero(i); }, 350);
+            stripCur(i); stopPreview();   // الفيديو الصغير ورا الشريط يثقل كل ضغطة: نوقفه فوراً
+            clearTimeout(heroSetT); heroSetT = setTimeout(function () { if (document.activeElement === w) setHero(i); }, 450);
           };
           w.onclick = function () { clearTimeout(heroT); openDetails(banner[i].nb, banner[i].series); };
         });
@@ -4086,7 +4098,7 @@
   /* ---------- ▶ معاينة تشتغل بالخلفية (مثل نتفلكس) ---------- */
   var PV = { el: null, t: 0, stopT: 0 };
   function stopPreview() {
-    clearTimeout(PV.t); clearTimeout(PV.stopT);
+    clearTimeout(PV.t); clearTimeout(PV.stopT); PV.t = 0;
     if (PV.el) {
       var v = PV.el; PV.el = null;
       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}

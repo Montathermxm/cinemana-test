@@ -40,7 +40,10 @@ bdi { unicode-bidi: isolate; }
 
 /* hero */
 .hero { position: relative; height: 640px; margin: 0; overflow: hidden; }
-.hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center top; transition: opacity .4s; }
+.hero-bg { position: absolute; inset: 0; }
+.hero-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
+/* الإعلان والشريط كل واحد بطبقة: حركة الشريط ما تعيد رسم الإعلان الكبير وتدرجاته */
+.hero-bg, .strip { transform: translateZ(0); }
 .hero::after { content: ""; position: absolute; inset: 0;
   background: linear-gradient(to left, rgba(11,20,29,.95) 0%, rgba(11,20,29,.75) 35%, rgba(11,20,29,0) 70%),
               linear-gradient(to top, #0b141d 0%, rgba(11,20,29,0) 40%); }
@@ -79,9 +82,10 @@ bdi { unicode-bidi: isolate; }
 .prog i { display: block; height: 100%; background: #e3262f; }
 
 .f:focus { outline: none; }
-.card:focus .poster, .wide:focus { box-shadow: 0 0 0 5px #fff; transform: scale(1.06); }
+.card:focus .poster { box-shadow: 0 0 0 5px #fff; transform: scale(1.06); }
+.wide:focus { box-shadow: 0 0 0 5px #fff; }   /* بدون تكبير: صورة الإعلان كبيرة وتكبيرها يعيد رسمها كل ضغطة */
 /* بلا حركة تكبير: كل ضغطة سهم چانت ترسم 6 فريمات؛ بالتلفزيون التكبير الفوري أخف بالنص */
-.card:focus .poster, .wide:focus { will-change: transform; }   /* طبقة GPU بس للمحدد، مو لكل الكروت */
+.card:focus .poster { will-change: transform; }   /* طبقة GPU بس للمحدد، مو لكل الكروت */
 .btn:focus { box-shadow: 0 0 0 4px #fff; transform: scale(1.05); }
 .chip:focus, .ep:focus { box-shadow: 0 0 0 4px #fff; }
 
