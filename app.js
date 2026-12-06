@@ -2274,9 +2274,34 @@
     }).catch(function () { return false; });
   }
   // معلومات TMDB بصفحة التفاصيل: التقييم وعدد المصوتين، البلد، والتصنيف إذا سينمانا ما عطته
+  /* ---- حالة المسلسل يم اسمه: مستمر / مكتمل / انلغى، وهل سينمانا نزلت كل الحلقات ----
+     طلب واحد بس بصفحة التفاصيل (ونفس الطلب اللي تسويه المطابقة، فغالباً من الذاكرة) */
+  var TM_ST = { 'Returning Series': ['on', '🟢 مستمر، اكو حلقات جاية'], 'In Production': ['on', '🟡 قيد الإنتاج'], Planned: ['on', '🟡 قيد الإنتاج'],
+    Pilot: ['on', '🟡 قيد الإنتاج'], Ended: ['done', '✅ مكتمل، ما بيه مواسم جديدة'], Canceled: ['off', '⛔ انلغى، ما راح يكمل'] };
+  function tmStatus(it, r, me) {
+    if (!it.series || r.t !== 'tv') return;
+    Promise.all([tmdb('tv/' + r.id, { language: 'ar' }, 7 * 864e5), api('videoSeason/id/' + (it.root || it.nb)).catch(function () { return null; })]).then(function (x) {
+      var d = x[0] || {}, st = TM_ST[d.status], h = $('.det .info h1', view);
+      if (!st || !h || current !== me || $('.st-badge', view)) return;
+      var txt = st[1], cls = st[0], le = d.last_episode_to_air, ne = d.next_episode_to_air;
+      if (ne && ne.air_date) { var dt = ne.air_date.split('-'); txt += ' · الحلقة الجاية ' + (+dt[2]) + '/' + (+dt[1]); }
+      // نقارن آخر حلقة نازلة بالعالم ويا آخر حلقة بسينمانا
+      var eps = x[1] ? asList(x[1]) : [];
+      if (le && eps.length) {
+        var ms = 0, me2 = 0;
+        eps.forEach(function (o) { var sn = +o.season || 1, en = +o.episodeNummer || 0; if (sn > ms) { ms = sn; me2 = en; } else if (sn === ms && en > me2) me2 = en; });
+        var miss = le.season_number > ms || (le.season_number === ms && le.episode_number > me2);
+        if (miss) { txt += ' · ⏳ سينمانا بعدها ما نزلت الكل: موجود لحد الموسم ' + ms + ' الحلقة ' + me2; if (cls === 'done') cls = 'part'; }
+        else if (cls === 'done') txt = '✅ مكتمل وكل حلقاته موجودة';
+      }
+      h = $('.det .info .en', view) || h;
+      h.insertAdjacentHTML('afterend', '<div class="st-badge st-' + cls + '">' + esc(txt) + '</div>');
+    }).catch(function () {});
+  }
   function tmDetails(it, me) {
     tmMatchItem(it).then(function (r) {
       if (!r || current !== me) return;
+      tmStatus(it, r, me);
       var meta = $('.det .meta', view);
       if (meta && r.n && !$('.tmdb', meta)) meta.insertAdjacentHTML('beforeend', tmBadge(r) + '<span class="tm-n">' + r.n + ' مصوّت' + (r.n < 50 ? ' (قليل)' : '') + '</span>');
       var cs = (r.c || []).map(function (c) { return TM_COUNTRY[c]; }).filter(Boolean);
