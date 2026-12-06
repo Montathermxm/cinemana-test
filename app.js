@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.0';
+  var VERSION = '2.7.1';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -284,8 +284,15 @@
   var TVX = !window.AndroidBridge && !window.__rotated && !/iPhone|iPad|iPod|Android/.test(navigator.userAgent);
   if (TVX) document.documentElement.classList.add('tvx');
   function slideX(cs) { if (cs._x == null) { var m = /translateX\((-?[\d.]+)px\)/.exec(cs.style.transform || ''); cs._x = m ? +m[1] : 0; } return cs._x; }
+  function slideMax(cs) {
+    var last = cs.lastElementChild; while (last && last.offsetParent === null) last = last.previousElementSibling;
+    if (!last) return 0;
+    var x = slideX(cs), c = cs.getBoundingClientRect(), padL = parseFloat(getComputedStyle(cs).paddingLeft) || 0;
+    var left0 = c.left - x, lastLeft0 = last.getBoundingClientRect().left - x;   // مكانهم بدون إزاحة
+    return Math.max(0, Math.round(left0 + padL - lastLeft0));
+  }
   function slideTo(cs, nx) {
-    var max = Math.max(0, cs.scrollWidth - cs.clientWidth);
+    var max = slideMax(cs);
     nx = Math.round(Math.max(0, Math.min(max, nx)));
     if (nx === slideX(cs)) return;
     cs._x = nx; cs.style.transform = nx ? 'translateX(' + nx + 'px)' : '';
@@ -313,6 +320,7 @@
     }
     var cs = el.parentNode;
     if (TVX && cs && cs.classList && cs.classList.contains('cards')) slideRow(cs, el);
+    else if (TVX && el.closest('.row')) { /* زر بعنوان الصف («عرض المزيد»): لا نمرر الصف بالعرض، چان يزحلق الكروت ويطلع «عرض المزيد» بالنص */ }
     else try { el.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* old webOS */ }
     var g = el.closest('.grid');
     if (g && g._more && nearEnd(el, g)) g._more();
@@ -514,7 +522,7 @@
     if (!TVX) return;
     var lim = window.innerHeight + LZ_AHEAD, cut = [];
     $$('.row > .cards:not(.st-row)', root).forEach(function (cs) {
-      if (cs.hasAttribute('data-lz')) return;
+      if (cs.hasAttribute('data-lz') || $('.colc', cs)) return;
       var r = cs.getBoundingClientRect();
       if (r.top > lim) cut.push([cs, r.height]);
     });
@@ -1756,6 +1764,7 @@
       bindCards();
       $$('[data-kgo]', view).forEach(function (b) { b.onclick = function () { var km = b.getAttribute('data-kgo'); go(function () { renderBrowse(1, km === 'anime' ? 'أنمي' : 'أنيميشن', null, true, km); }); }; });
       $$('.colc', view).forEach(function (c) { c.onclick = function () { var col = c.getAttribute('data-col'), t = c.getAttribute('data-ct'); go(function () { renderColPage(col, t); }); }; });
+      lazyRows(view); if (cw.length) cwThumbs(me);
       focus($('.card', view)); if (window.__homeReady) window.__homeReady();
     });
   }
@@ -2739,7 +2748,7 @@
     hudMark('شارة TMDB');
     var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r));
     var p = $('.poster', c); if (p && r.a != null && isKids() && !$('.ageb', p)) p.insertAdjacentHTML('beforeend', '<span class="ageb">' + ageTxt(r.a) + '</span>');
-    if (isKids()) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) { var foc = document.activeElement === c, nx = c.nextElementSibling || c.previousElementSibling; c.style.display = 'none'; if (foc && nx) focus(nx); } }   // طلع للكبار بعد المطابقة
+    if (isKids()) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) { var foc = document.activeElement === c, nx = c.nextElementSibling || c.previousElementSibling; c.style.display = 'none'; if (TVX && c.parentNode) slideTo(c.parentNode, slideX(c.parentNode)); if (foc && nx) focus(nx); } }   // طلع للكبار بعد المطابقة
   }
   var keyAt = 0;   // آخر ضغطة زر: وقت التنقل نأجل شغل الخلفية حتى الحركة تبقى خفيفة
   function tmCardPump() {
