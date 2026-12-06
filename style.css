@@ -481,3 +481,8 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 .studios { grid-template-columns: repeat(4, 1fr); }
 .st-t { min-height: 170px; text-align: center; }
 .st-t b { font-size: 38px; }
+
+.st-mini { flex: 0 0 auto; width: 250px; height: 140px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #fff; }
+.st-mini i { font-style: normal; font-size: 46px; }
+.st-mini b { font-size: 26px; }
+.st-mini:focus { box-shadow: 0 0 0 5px #fff; transform: scale(1.05); }

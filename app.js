@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.6';
+  var VERSION = '2.5.7';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -564,13 +564,14 @@
       html += '<div id="becRows"></div><div id="xRows"></div>';
       if (loggedIn()) html += '<div id="accRows"></div>';
       if (newly.length) html += rowHTML('الإصدارات الجديدة', newly, LOAD.newly);
+      if (tmOn()) html += studiosRow();   // شريط ثابت: ما يجيب شي لحد ما تختار مجموعة
       if (topm.length) html += rowHTML('🔥 الأفلام الأعلى تقييماً هذا الموسم', topm, LOAD.top('movies'));
       if (tops.length) html += rowHTML('🔥 المسلسلات الأعلى تقييماً هذا الموسم', tops, LOAD.top('series'));
       groups.forEach(function (g) { html += rowHTML(g.title, g.items, g.id ? LOAD.group(g.id) : null); });
       if (lm.length) html += rowHTML('أحدث الأفلام', lm, 'movies');
       if (ls.length) html += rowHTML('أحدث المسلسلات', ls, 'series');
       view.innerHTML = html + '<div style="height:80px"></div>';
-      bindCards();
+      bindCards(); bindStudioTiles(view);
       if (window.__homeReady) window.__homeReady();
       becauseRows($('#becRows'), me);
       extraHomeRows($('#xRows'), me);
@@ -2869,20 +2870,22 @@
     view.innerHTML = '<div class="page"><div class="staff-head"><div class="ph big">' + (a.img ? '<img src="' + esc(tmImg(a.img, 'w342')) + '" onerror="this.remove()">' : '') +
       '<span>' + esc(initials(actName(a))) + '</span></div><div><div class="page-title" style="margin:0">' + esc(actName(a)) + '</div>' +
       (a.ar && a.ar !== a.n ? '<div class="hint" style="font-size:26px;color:#9fb0c2" dir="ltr">' + esc(a.n) + '</div>' : '') +
-      '<div class="hint" id="actInfo" style="font-size:26px;color:#9fb0c2">⏳ جاي أدور على أعماله بسينمانا…</div></div></div><div class="grid" id="g"></div>' +
+      '<div class="hint" id="actInfo" style="font-size:26px;color:#9fb0c2">⏳ جاي أدور على أعماله بسينمانا…</div></div></div><div class="fbar" id="lfB" style="margin:0 0 20px"></div><div class="grid" id="g"></div>' +
       '<div class="tm-credit">الصورة من TMDB</div></div>';
-    var n = 0;
+    var n = 0, all = [], f = store('lf:act') || { sort: 'new', year: '' }, rgT = 0;
+    var gridHTML = function () { var l = lfApply(all, f); return l.length ? l.map(function (x) { return cardHTML(x); }).join('') : (all.length ? '<div class="msg">ماكو أعمال بهالفلتر</div>' : ''); };
+    var redraw = function () { if (current === me && $('#g')) regrid($('#g'), gridHTML()); };
+    lfBind($('#lfB'), f, 'lf:act', 'new', redraw);
     var info = function (done) { $('#actInfo').textContent = n ? n + ' عمل موجود بسينمانا' + (done ? '' : ' … أكمّل أدور على الباقي') : (done ? 'ما لكيت أعمال إله بسينمانا' : '⏳ جاي أدور على أعماله بسينمانا…'); };
     actorWorks(a, function (more, done) {
       if (current !== me) return;
-      more = kidsFilter(more); n += more.length;
-      if (more.length) { $('#g').insertAdjacentHTML('beforeend', more.map(function (x) { return cardHTML(x); }).join('')); bindCards($('#g')); }
+      more = kidsFilter(more); n += more.length; all = all.concat(more);
+      if (more.length && !rgT) rgT = setTimeout(function () { rgT = 0; redraw(); }, 1500);   // ترتيب كامل ويا الجديد
       info(done);
     }, function () { return current === me; }).then(function (l) {
       if (current !== me) return;
-      l = kidsFilter(l); n = l.length; info(false);
-      $('#g').innerHTML = l.map(function (x) { return cardHTML(x); }).join('');
-      bindCards($('#g')); focus($('.card', view));
+      l = kidsFilter(l); n = l.length; all = l.concat(all.filter(function (x) { return !l.some(function (y) { return y.nb === x.nb; }); })); info(false);
+      redraw(); focus($('.card', view) || $('#lfB .fbtn', view));
     });
   }
 
@@ -3099,6 +3102,54 @@
     { k: 'lionsgate', n: 'Lionsgate', i: '⭐', c: '#8a6d3b', ids: '1632', co: ['Lionsgate', 'Lions Gate Films', 'Summit Entertainment', 'Lionsgate Television'] },
     { k: 'a24', n: 'A24', i: '🅰️', c: '#222', ids: '41077', co: ['A24'] }
   ];
+  /* ---- ترتيب وفلتر سنة لقوائم المجموعات والممثلين (بالجهاز، بلا طلبات) ---- */
+  var LSORTS = [['pop', 'الأشهر'], ['new', 'الأحدث'], ['old', 'الأقدم'], ['az', 'أبجدي'], ['imdb', 'IMDb الأعلى']];
+  function lfApply(l, f) {
+    var yr = String(f.year || ''), a = 0, b = 9999;
+    if (yr) { var r = yr.split(','); a = +r[0]; b = +(r[1] || r[0]); }
+    var out = yr ? l.filter(function (x) { var y = +x.year; return y && y >= a && y <= b; }) : l.slice();
+    var ttl = function (x) { return String(x.title || x.en || ''); };
+    if (f.sort === 'new') out.sort(function (x, y) { return (+y.year || 0) - (+x.year || 0); });
+    else if (f.sort === 'old') out.sort(function (x, y) { return (+x.year || 9999) - (+y.year || 9999); });
+    else if (f.sort === 'az') out.sort(function (x, y) { return ttl(x).localeCompare(ttl(y), 'ar'); });
+    else if (f.sort === 'imdb') out.sort(function (x, y) { return (+y.stars || 0) - (+x.stars || 0); });
+    return out;
+  }
+  function lfBar(f, def) {
+    return '<button class="f fbtn" data-lf="sort"><span>الترتيب</span><b>' + esc(labelOf(LSORTS, f.sort)) + '</b></button>' +
+      '<button class="f fbtn" data-lf="year"><span>السنة</span><b>' + esc(yearLabel(f.year)) + '</b></button>' +
+      (f.sort !== def || f.year ? '<button class="f fbtn reset" data-lf="reset">✕ مسح</button>' : '');
+  }
+  // bar: العنصر اللي بيه الأزرار، key: مكان الحفظ، onChange: يرسم الشبكة من جديد
+  function lfBind(bar, f, key, def, onChange) {
+    var redo = function (k) { store(key, f); bar.innerHTML = lfBar(f, def); bind(); onChange(); focus($('[data-lf="' + (k === 'reset' ? 'sort' : k) + '"]', bar)); };
+    var bind = function () {
+      $$('[data-lf]', bar).forEach(function (b) {
+        b.onclick = function () {
+          var k = b.getAttribute('data-lf');
+          if (k === 'reset') { f.sort = def; f.year = ''; return redo(k); }
+          if (k === 'year') return pickYear(f.year, function (v) { f.year = v; redo(k); }, b);
+          pick('الترتيب', LSORTS, f.sort, function (v) { f.sort = v; redo(k); }, b);
+        };
+      });
+    };
+    bar.innerHTML = lfBar(f, def); bind();
+  }
+  // ترسيم الشبكة من جديد (لما تجي أعمال جديدة وانت مرتّب): مرة كل ثانية ونص، والتحديد يبقى على نفس الكارت
+  function regrid(g, html) {
+    var a = document.activeElement, nb = g.contains(a) && a.getAttribute ? a.getAttribute('data-nb') : null;
+    g.innerHTML = html; bindCards(g);
+    if (nb) { var c = $('.card[data-nb="' + nb + '"]', g); if (c) focus(c); }
+  }
+  // 🏢 شريط المجموعات بالرئيسية (أزرار بس، بلا صور ولا طلبات)
+  function studiosRow() {
+    return '<div class="row"><div class="row-h"><h2>🏢 المجموعات</h2><button class="f more-btn" data-allst="1">الكل ‹</button></div><div class="cards st-row">' +
+      STUDIOS.map(function (st) { return '<button class="f st-mini" data-k="' + st.k + '" style="background:linear-gradient(135deg,' + st.c + ',#101821)"><i>' + st.i + '</i><b dir="ltr">' + esc(st.n) + '</b></button>'; }).join('') + '</div></div>';
+  }
+  function bindStudioTiles(root) {
+    $$('.st-mini', root).forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-k'); go(function () { renderStudio(k); }); }; });
+    var all = $('[data-allst]', root); if (all) all.onclick = function () { go(renderStudios); };
+  }
   function renderStudios() {
     view.innerHTML = '<div class="page"><div class="page-title">🏢 المجموعات</div><p class="hint" style="font-size:26px;color:#9fb0c2">أفلام ومسلسلات حسب الشركة اللي سوّتها أو المنصة اللي عرضتها، والموجود بسينمانا بس.</p><div class="disc studios">' +
       STUDIOS.map(function (st) { return '<button class="f disc-t st-t" data-k="' + st.k + '" style="background:linear-gradient(135deg,' + st.c + ',#101821)"><i>' + st.i + '</i><b dir="ltr">' + esc(st.n) + '</b></button>'; }).join('') + '</div></div>';
@@ -3131,22 +3182,23 @@
     S.items.forEach(function (x) { have[x.nb] = 1; });
     view.innerHTML = '<div class="page"><div class="page-title">' + st.i + ' <bdi>' + esc(st.n) + '</bdi></div><div class="chips" id="stF">' +
       [['all', 'الكل'], ['m', 'أفلام'], ['s', 'مسلسلات']].map(function (f) { return '<button class="f chip' + (f[0] === 'all' ? ' on' : '') + '" data-f="' + f[0] + '">' + f[1] + '</button>'; }).join('') +
-      '</div><div class="hint st-cnt" id="stN" style="font-size:24px;color:#9fb0c2;margin:6px 0 16px"></div><div class="grid" id="g"></div><div class="tm-credit">القوائم من TMDB</div></div>';
+      '</div><div class="fbar" id="lfB" style="margin-top:14px"></div><div class="hint st-cnt" id="stN" style="font-size:24px;color:#9fb0c2;margin:6px 0 16px"></div><div class="grid" id="g"></div><div class="tm-credit">القوائم من TMDB</div></div>';
     var ok = function (it) { return sel === 'all' || (sel === 's') === !!it.series; };
+    var f = store('lf:st') || { sort: 'pop', year: '' }, plain = function () { return f.sort === 'pop' && !f.year; }, rgT = 0;
+    var shownHTML = function () { var l = lfApply(S.items.filter(ok), f); return l.length ? l.map(function (it) { return cardHTML(it); }).join('') : '<div class="msg grid-wait">' + (S.items.length ? 'ماكو شي بهالفلتر' + (done ? '' : ' (بعده يدور…)') : '⏳ جاي أجيب أعمال ' + esc(st.n) + '…') + '</div>'; };
     var counter = function () {
       var tot = (S.m.tot || 0) + (S.s.tot || 0), scanned = S.m.n + S.s.n;
       $('#stN').textContent = 'موجود بسينمانا: ' + S.items.length + ' عمل · فحصت ' + scanned + (tot ? ' من أصل ' + tot : '') + (done ? ' ✓ خلص الفحص' : ' … يكمل وانت تتصفح');
     };
     var add = function (list) {
       var g = $('#g'); if (!g) return;
+      if (!plain()) { if (!rgT) rgT = setTimeout(function () { rgT = 0; if (current === me && $('#g')) regrid($('#g'), shownHTML()); }, 1500); return; }
       var w = $('.grid-wait', g); if (w && list.some(ok)) w.remove();
       var html = list.filter(ok).map(function (it) { return cardHTML(it); }).join('');
       if (html) { g.insertAdjacentHTML('beforeend', html); bindCards(g); }
     };
-    var draw = function () {
-      $('#g').innerHTML = '<div class="msg grid-wait">⏳ جاي أجيب أعمال ' + esc(st.n) + '…</div>';
-      remember(S.items); add(S.items); counter();
-    };
+    var draw = function () { remember(S.items); regrid($('#g'), shownHTML()); counter(); };
+    lfBind($('#lfB'), f, 'lf:st', 'pop', draw);
     var save = function () { var c = S.items; if (c.length > 900) S.items = c.slice(0, 900); try { store('tc:stv:' + st.k, S); } catch (e) { /* */ } };
     // صفحة وحدة كل مرة (فلم ← مسلسل بالتناوب)، وتوكف إذا طلعت من الصفحة، وتتأجل وانت تضغط أزرار
     var step = function () {
