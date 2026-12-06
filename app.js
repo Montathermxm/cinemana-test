@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.2';
+  var VERSION = '2.7.3';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3096,10 +3096,10 @@
     return /مسرح/.test(t) || /\b(stage play|theat(er|re)|the play)\b/i.test(String(x.en || ''));
   }
   function playsList(onProg) {
-    var c = store('tc:plays10');
-    if (c && c.v && !c.v.length) store('tc:plays10', null);   // نتيجة فارغة ما نحفظها
-    try { ['tc:plays5', 'tc:plays6', 'tc:plays7', 'tc:plays8', 'tc:plays9'].forEach(function (k) { store(k, null); }); } catch (e) { /* القديم */ }
-    return tmCached('plays10', 3 * 864e5, function () {
+    var c = store('tc:plays11');
+    if (c && c.v && !c.v.length) store('tc:plays11', null);   // نتيجة فارغة ما نحفظها
+    try { ['tc:plays5', 'tc:plays6', 'tc:plays7', 'tc:plays8', 'tc:plays9', 'tc:plays10'].forEach(function (k) { store(k, null); }); } catch (e) { /* القديم */ }
+    return tmCached('plays11', 3 * 864e5, function () {
       // ١) سينمانا: كل عنوان بيه «مسرحية»
       var cin = function (type) {
         var out = [];
@@ -3197,7 +3197,8 @@
               if (!exact && !part) return false;
               if (isPlayTxt(x) || descPlay(x.desc)) return true;          // سينمانا نفسها تگول مسرحية
               if (!exact || isAnim(x) || x.series) return false;          // كرتون أو مسلسل بنفس الاسم: لا
-              return !!(w.y && x.year && Math.abs(+x.year - w.y) <= 3);   // فلم بنفس الاسم: لازم السنة تطابق سنة المسرحية
+              // فلم بنفس الاسم: ننقبله إلا إذا السنتين معروفات وبعيدات (أكثر من 6 سنين) — قبل چنا نطلب السنة دائماً فانرفضت مسرحيات حقيقية
+              return !(w.y && +x.year && Math.abs(+x.year - w.y) > 6);
             };
             return Promise.all(['movies', 'series'].map(function (type) {
               return api('AdvancedSearch?' + qs({ level: 0, videoTitle: w.l, staffTitle: '', year: '1900,2100', page: 0, type: type }), 24 * 3600e3)
@@ -3207,7 +3208,7 @@
               done++; if (onProg && done % 10 === 0) onProg(done, list.length, out.length);
             });
           };
-        }), 4).then(function () { store('playsStat', { s: ST.s, w: ST.w, c: ST.c, t: ST.t, rej: ST.rej, a: ST.a, as: ST.as, n: list.length, cin: r[0].length + r[1].length + r[5].length, cats: r[4].length, at: Date.now() }); return out; });
+        }), 4).then(function () { store('playsStat', { yy: list.filter(function (w) { return w.y; }).length, s: ST.s, w: ST.w, c: ST.c, t: ST.t, rej: ST.rej, a: ST.a, as: ST.as, n: list.length, cin: r[0].length + r[1].length + r[5].length, cats: r[4].length, at: Date.now() }); return out; });
       });
     });
   }
@@ -3233,7 +3234,7 @@
       l = sort === 'added' ? l.slice().sort(function (a, b) { return (+b.nb) - (+a.nb); }) : sortItems(l, sort);
       $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ماكو مسرحيات بهالفلتر' + (reg ? ' (ممكن بلدها مو معروف، شوف «الكل»)' : '') + '</div>';
       bindCards($('#g'));
-      var ps = store('playsStat'); if (ps) $('#g').insertAdjacentHTML('afterend', '<div class="hint" style="font-size:20px;color:#6f8193;margin-top:20px">مصادر: بحث سينمانا ' + ps.cin + ' (انقبل ' + ps.s + '، انرفض ' + ps.rej + ') · تصنيف المسرح ' + ps.cats + ' · أسماء ويكيبيديا ' + ps.n + ' (لگينا ' + ps.w + ') · TMDB ' + ps.t + (ps.as != null ? ' · أعمال عربية فحصت ' + ps.as + ' (مسرحيات ' + ps.a + ')' : '') + '</div>');
+      var ps = store('playsStat'); if (ps) $('#g').insertAdjacentHTML('afterend', '<div class="hint" style="font-size:20px;color:#6f8193;margin-top:20px">مصادر: بحث سينمانا ' + ps.cin + ' (انقبل ' + ps.s + '، انرفض ' + ps.rej + ') · تصنيف المسرح ' + ps.cats + ' · أسماء ويكيبيديا ' + ps.n + (ps.yy != null ? ' (بسنة ' + ps.yy + ')' : '') + ' (لگينا ' + ps.w + ') · TMDB ' + ps.t + (ps.as != null ? ' · أعمال عربية فحصت ' + ps.as + ' (مسرحيات ' + ps.a + ')' : '') + '</div>');
       if (!$('.fbar', view).contains(document.activeElement)) focus($('.card', view));
     }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
     focus($('.fbar .chip.on', view));
