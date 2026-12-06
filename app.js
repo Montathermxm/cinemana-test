@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.5.7';
+  var VERSION = '2.5.8';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -659,6 +659,15 @@
   var EURO = '12,13,24,26,35,36,38,39,40,43,48,56,65,84,86,97';
   var LANGS = [['', 'كل اللغات'], ['9', 'عربي'], ['22', 'ياباني'], ['23', 'كوري'], ['7', 'أمريكي / إنجليزي'], [EURO, 'أوروبي'],
     ['14', 'إسباني'], ['11', 'فرنسي'], ['25', 'تركي'], ['10', 'هندي'], ['21,52', 'صيني']];
+  var ANIM_LANGS = ['9', '7', EURO, '23', '14', '11', '25', '10', '21,52'].join(',');   // كل اللغات المعروفة عدا الياباني
+  var DUBS = [['', 'الكل'], ['dub', '🗣️ مدبلج'], ['sub', '💬 مترجم']];
+  // مدبلج؟ إذا مكتوب (أو عربي)، وإذا سينمانا عطتنا حقول الترجمة وهي فارغة (طلب المستخدم: اللي ماله ترجمة = مدبلج)
+  function isDubbed(it) {
+    if (speaksArabic(it)) return true;
+    var r = (it && it.raw) || {};
+    if ('arTranslationFilePath' in r || 'enTranslationFilePath' in r || 'translations' in r) return !collectSubs(r).length;
+    return false;
+  }
   function labelOf(list, v) { for (var i = 0; i < list.length; i++) if (String(list[i][0]) === String(v || '')) return list[i][1]; return list[0][1]; }
   function yearParam(y) { return !y ? '1900,2100' : (y.indexOf(',') > 0 ? y : y + ',' + y); }
   function yearOk(x, y) {
@@ -728,7 +737,7 @@
       return pool(live.map(function (p) {
         return function () {
           return api('videosByCategoryAndLanguage?' + qs({ category_id: p.cat, language_id: p.lang, videoKind: kind, orderby: 'desc', level: 0, offset: off }), 20 * 60e3)
-            .then(function (d) { var l = mapList(d, kind === 2); if (l.length < 30) p.n = 0; return l; });
+            .then(function (d) { var l = mapList(d, kind === 2); if (l.length < 30) p.n = 0; l.forEach(function (x) { if (x.raw && x.raw.langNb == null) x.raw.langNb = p.lang; }); return l; });   // نعرف لغته (عربي = مدبلج للكرتون)
         };
       }), 8).then(function (r) {
         var out = [];
@@ -983,18 +992,24 @@
     return c ? n : 1e9;
   }
   // صفحة الأفلام / المسلسلات / الانمي ويا الفلاتر
-  function renderBrowse(kind, title, f, anime) {
-    var key = 'filter:' + (anime ? 'anime' + kind : kind);
+  // kmode (قسم الأطفال): 'anim' أنيميشن (كل اللغات عدا الياباني) أو 'anime' أنمي (ياباني)، والاثنين من تصنيف الرسوم المتحركة
+  function renderBrowse(kind, title, f, anime, kmode) {
+    if (kmode) anime = true;
+    var key = 'filter:' + (kmode ? 'kids' + kmode + kind : anime ? 'anime' + kind : kind);
     f = f || store(key) || {};
-    var defLang = anime ? '22' : '';
+    var defLang = kmode === 'anim' ? ANIM_LANGS : anime ? '22' : '';
+    var dub = f.dub || '';
     var catsSel = Array.isArray(f.cat) ? f.cat.slice() : (f.cat ? [String(f.cat)] : []);
     f = { cat: anime ? [] : catsSel, cmode: f.cmode || 'all', lang: f.lang == null ? defLang : f.lang, year: f.year || '', star: f.star || '', sort: f.sort || 'added' };
     var me = current, type = kind === 2 ? 'series' : 'movies';
-    var active = f.cat.length || f.lang !== defLang || f.year || f.star || f.sort !== 'added';
+    f.dub = dub;
+    var active = f.cat.length || f.lang !== defLang || f.year || f.star || f.sort !== 'added' || f.dub;
     view.innerHTML = '<div class="page"><div class="page-head"><div class="page-title">' + esc(title) + '</div><div class="fbar">' +
+      (kmode ? '<button class="f chip' + (kmode === 'anim' ? ' on' : '') + '" data-km="anim">🎈 أنيميشن</button><button class="f chip' + (kmode === 'anime' ? ' on' : '') + '" data-km="anime">🗾 أنمي</button>' : '') +
       (anime ? '<button class="f chip' + (kind === 2 ? ' on' : '') + '" data-k="2">مسلسلات</button><button class="f chip' + (kind === 1 ? ' on' : '') + '" data-k="1">أفلام</button>' : '') +
       (anime ? '' : '<button class="f fbtn" data-f="cat"><span>التصنيف</span><b id="fv-cat">' + (f.cat.length ? '…' : 'الكل') + '</b></button>') +
-      '<button class="f fbtn" data-f="lang"><span>اللغة</span><b>' + esc(labelOf(LANGS, f.lang)) + '</b></button>' +
+      (kmode ? '<button class="f fbtn" data-f="dub"><span>الصوت</span><b>' + esc(labelOf(DUBS, f.dub)) + '</b></button>' :
+        '<button class="f fbtn" data-f="lang"><span>اللغة</span><b>' + esc(labelOf(LANGS, f.lang)) + '</b></button>') +
       '<button class="f fbtn" data-f="year"><span>السنة</span><b>' + esc(yearLabel(f.year)) + '</b></button>' +
       '<button class="f fbtn" data-f="star"><span>IMDb</span><b>' + esc(labelOf(STARS, f.star)) + '</b></button>' +
       '<button class="f fbtn" data-f="sort"><span>الترتيب</span><b>' + esc(labelOf(SORTS, f.sort)) + '</b></button>' +
@@ -1008,18 +1023,25 @@
       }
     }).catch(function () {});
     function again(k2, focusSel) {
-      current = function () { renderBrowse(k2, title, null, anime); }; current();
+      current = function () { renderBrowse(k2, title, null, anime, kmode); }; current();
       focus($(focusSel, view) || $('.fbtn', view));
     }
     var apply = function (k, v, v2) {
-      if (k === 'reset') f = { cat: [], cmode: 'all', lang: defLang, year: '', star: '', sort: 'added' };
+      if (k === 'reset') f = { cat: [], cmode: 'all', lang: defLang, year: '', star: '', sort: 'added', dub: '' };
       else if (k === 'cat') { f.cat = v; f.cmode = v2; }
       else f[k] = v;
       store(key, f);
-      again(kind, '.fbtn[data-f="' + (k === 'reset' ? 'lang' : k) + '"]');
+      again(kind, '.fbtn[data-f="' + (k === 'reset' ? (kmode ? 'year' : 'lang') : k) + '"]');
     };
-    $$('.fbar .chip', view).forEach(function (b) {
-      b.onclick = function () { again(+b.getAttribute('data-k'), '.fbar .chip.on'); };
+    $$('.fbar .chip[data-k]', view).forEach(function (b) {
+      b.onclick = function () { again(+b.getAttribute('data-k'), '.fbar .chip[data-k].on'); };
+    });
+    $$('.fbar .chip[data-km]', view).forEach(function (b) {
+      b.onclick = function () {
+        var km = b.getAttribute('data-km');
+        current = function () { renderBrowse(kind, km === 'anime' ? 'أنمي' : 'أنيميشن', null, true, km); }; current();
+        focus($('.fbar .chip[data-km="' + km + '"]', view));
+      };
     });
     $$('.fbtn', view).forEach(function (b) {
       b.onclick = function () {
@@ -1027,12 +1049,15 @@
         if (k === 'reset') return apply('reset');
         if (k === 'cat') return catsReady.then(function () { pickCats(cats, f.cat, f.cmode, function (sel, m) { apply('cat', sel, m); }, b); });
         if (k === 'year') return pickYear(f.year, function (v) { apply('year', v); }, b);
-        var list = { lang: LANGS, star: STARS, sort: SORTS }[k];
-        var name = { lang: 'اللغة / البلد', star: 'تقييم IMDb', sort: 'الترتيب' }[k];
+        var list = { lang: LANGS, star: STARS, sort: SORTS, dub: DUBS }[k];
+        var name = { lang: 'اللغة / البلد', star: 'تقييم IMDb', sort: 'الترتيب', dub: 'مدبلج أو مترجم' }[k];
         pick(name, list, f[k], function (v) { apply(k, v); }, b);
       };
     });
-    var starOk = function (x) { return yearOk(x, f.year) && (!f.star || !x.stars || +x.stars >= +f.star); };
+    var starOk = function (x) {
+      return yearOk(x, f.year) && (!f.star || !x.stars || +x.stars >= +f.star) &&
+        (!f.dub || (f.dub === 'dub') === isDubbed(x)) && (!isKids() || kidsOk(x));
+    };
     var yearSort = f.sort === 'year_asc' || f.sort === 'year_desc';
     // محمّل لتصنيف واحد (أو بدون تصنيف) — الترتيب الحقيقي يصير بعدين على الكل
     function oneLoader(catId) {
@@ -1593,7 +1618,9 @@
     var k = function (kind) { return api('videosByCategory?' + qs({ categoryID: 57, orderby: 'desc', videoKind: kind, offset: 0, level: 0 }), 30 * 60e3).then(function (d) { return mapList(d, kind === 2); }).catch(function () { return []; }); };
     Promise.all([k(1), k(2)]).then(function (r) {
       if (current !== me) return;
-      var html = '<div class="kids-hero">🧸 أهلاً ' + esc(profile().name) + '</div>';
+      var html = '<div class="kids-hero">🧸 أهلاً ' + esc(profile().name) + '</div>' +
+        '<div class="chips kids-go"><button class="f chip big" data-kgo="anim">🎈 كل الأنيميشن</button><button class="f chip big" data-kgo="anime">🗾 كل الأنمي</button>' +
+        '<span class="hint" style="font-size:22px;color:#9fb0c2">بيهن فلاتر: السنة، IMDb، الأحدث والأقدم، مدبلج أو مترجم</span></div>';
       var cw = cwList(); if (cw.length) html += rowHTML('كمّل مشاهدة', cw.map(cwItem), 'continue');
       var ml = myList(); if (ml.length) html += rowHTML('قائمتي', ml, 'mylist');
       var ix = kidsColAdd(r[0]), cols = Object.keys(ix).sort(function (a, b) { return ix[b].at - ix[a].at; });
@@ -1606,6 +1633,7 @@
       if (r[1].length) html += rowHTML('📺 مسلسلات كرتون', r[1], LOAD.kids(2));
       view.innerHTML = html + '<div style="height:80px"></div>';
       bindCards();
+      $$('[data-kgo]', view).forEach(function (b) { b.onclick = function () { var km = b.getAttribute('data-kgo'); go(function () { renderBrowse(1, km === 'anime' ? 'أنمي' : 'أنيميشن', null, true, km); }); }; });
       $$('.colc', view).forEach(function (c) { c.onclick = function () { var col = c.getAttribute('data-col'), t = c.getAttribute('data-ct'); go(function () { renderColPage(col, t); }); }; });
       focus($('.card', view)); if (window.__homeReady) window.__homeReady();
     });
@@ -2589,7 +2617,7 @@
   function tmPutBadge(c, r) {
     var m = $('.m', c); if (m && !$('.tmdb', m) && r.n) m.insertAdjacentHTML('beforeend', tmBadge(r));
     var p = $('.poster', c); if (p && r.a != null && isKids() && !$('.ageb', p)) p.insertAdjacentHTML('beforeend', '<span class="ageb">' + ageTxt(r.a) + '</span>');
-    if (isKids() && document.activeElement !== c) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) c.style.display = 'none'; }   // طلع للكبار بعد المطابقة
+    if (isKids()) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) { var foc = document.activeElement === c, nx = c.nextElementSibling || c.previousElementSibling; c.style.display = 'none'; if (foc && nx) focus(nx); } }   // طلع للكبار بعد المطابقة
   }
   var keyAt = 0;   // آخر ضغطة زر: وقت التنقل نأجل شغل الخلفية حتى الحركة تبقى خفيفة
   function tmCardPump() {

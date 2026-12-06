@@ -486,3 +486,6 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 .st-mini i { font-style: normal; font-size: 46px; }
 .st-mini b { font-size: 26px; }
 .st-mini:focus { box-shadow: 0 0 0 5px #fff; transform: scale(1.05); }
+
+.kids-go { align-items: center; margin: 0 0 20px; }
+.kids-go .chip.big { font-size: 28px; padding: 14px 30px; }
