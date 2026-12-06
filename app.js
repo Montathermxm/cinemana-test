@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.3';
+  var VERSION = '2.7.4';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3059,47 +3059,18 @@
     var jobs = [];
     Object.keys(WIKI_PLAY_CATS).forEach(function (reg) {
       WIKI_PLAY_CATS[reg].forEach(function (cat) {
-        jobs.push(xhr('https://ar.wikipedia.org/w/api.php?action=query&generator=categorymembers&gcmlimit=500&gcmnamespace=0&prop=pageprops&ppprop=wikibase_item&format=json&origin=*&gcmtitle=' + encodeURIComponent('تصنيف:' + cat))
-          .then(function (t) { var j = typeof t === 'string' ? JSON.parse(t) : t, pg = (j.query && j.query.pages) || {};
-            return Object.keys(pg).map(function (k) { var m = pg[k]; return { l: m.title, reg: reg, q: m.pageprops && m.pageprops.wikibase_item }; }); })
+        jobs.push(xhr('https://ar.wikipedia.org/w/api.php?action=query&list=categorymembers&cmlimit=500&cmnamespace=0&format=json&origin=*&cmtitle=' + encodeURIComponent('تصنيف:' + cat))
+          .then(function (t) { var j = typeof t === 'string' ? JSON.parse(t) : t; return ((j.query && j.query.categorymembers) || []).map(function (m) { return { l: m.title, reg: reg }; }); })
           .catch(function () { return []; }));
       });
     });
-    return Promise.all(jobs).then(function (r) {
-      var o = []; r.forEach(function (l) { o = o.concat(l); });
-      // سنة كل مسرحية من Wikidata (تاريخ النشر/أول عرض/التأسيس) بطلب واحد
-      var qs0 = uniq(o.map(function (x) { return x.q; }).filter(Boolean)).slice(0, 400);
-      if (!qs0.length) return o;
-      return wikidata('SELECT ?item (MIN(YEAR(?d)) AS ?y) WHERE { VALUES ?item { ' + qs0.map(function (q) { return 'wd:' + q; }).join(' ') + ' } ?item wdt:P577|wdt:P1191|wdt:P571 ?d } GROUP BY ?item', 30 * 864e5)
-        .then(function (rows) { var Y = {}; rows.forEach(function (w) { if (w.item && w.y) Y[String(w.item.value).split('/').pop()] = +w.y.value; }); o.forEach(function (x) { if (x.q && Y[x.q]) x.y = Y[x.q]; }); return o; })
-        .catch(function () { return o; });
-    });
-  }
-  function isAnim(x) { return /رسوم|كرتون|انيميشن|أنيميشن|انمي|أنمي|animation|cartoon|anime/i.test((x.cats || []).join(' ') + ' ' + ((x.raw && x.raw.categories) || []).map(function (c) { return (c.ar_title || '') + ' ' + (c.en_title || ''); }).join(' ')); }
-  function isPlayDesc(d) {
-    d = String(d || '').replace(/ه(?=\s|$|[.,،])/g, 'ة');
-    if (!/مسرحي/.test(d)) return false;
-    if (/^\s*(ال)?مسرحي[ةه]/.test(d)) return true;   // الوصف يبدي بـ «مسرحية …»
-    if (/(أحداث|احداث|قصة|فكرة|تدور|تحكي|تتناول|هذه|في|بطل|أبطال|ابطال|بطولة) (ال)?مسرحي[ةه]/.test(d)) return true;
-    if (/مسرحي[ةه] (كوميدي|اجتماعي|عراقي|مصري|كويتي|خليجي|سوري|لبناني|سعودي|غنائي|استعراضي|ساخر|هزلي|من|بطولة|تأليف|إخراج|اخراج|تدور|تحكي|عن)/.test(d)) {
-      return !/(فرقة|الفرقة|فرق) مسرحي/.test(d) && !/^\s*(فيلم|فلم)/.test(d);
-    }
-    return false;
-  }
-  function noCrime(t) { return String(t || '').replace(/مسرح (ال)?(جريم[ةه]|جرائم|عمليات|العمليات|احداث|الأحداث|الاحداث|حرب|الحرب|معرك[ةه])/g, ''); }
-  function descPlay(d) { d = noCrime(d); return isPlayDesc(d) || (/مسرح/.test(d) && !notPlayDesc(d)); }
-  // وصف فلم/مسلسل «عن» المسرح (مو مسرحية مصوّرة)
-  function notPlayDesc(d) { d = String(d || ''); return /^\s*(فيلم|فلم|مسلسل)/.test(d) || /(فرقة|الفرقة) مسرحي|(ممثل|ممثلة|مخرج|كاتب) مسرحي/.test(d) && !/(أحداث|احداث) (ال)?مسرحي|^\s*مسرحي/.test(d); }
-  var ST = { s: 0, w: 0, c: 0, t: 0, rej: 0 };
-  function isPlayTxt(x) {
-    var t = noCrime([x.title, x.raw && x.raw.other_title, (x.cats || []).join(' ')].join(' '));
-    return /مسرح/.test(t) || /\b(stage play|theat(er|re)|the play)\b/i.test(String(x.en || ''));
+    return Promise.all(jobs).then(function (r) { var o = []; r.forEach(function (l) { o = o.concat(l); }); return o; });
   }
   function playsList(onProg) {
-    var c = store('tc:plays11');
-    if (c && c.v && !c.v.length) store('tc:plays11', null);   // نتيجة فارغة ما نحفظها
-    try { ['tc:plays5', 'tc:plays6', 'tc:plays7', 'tc:plays8', 'tc:plays9', 'tc:plays10'].forEach(function (k) { store(k, null); }); } catch (e) { /* القديم */ }
-    return tmCached('plays11', 3 * 864e5, function () {
+    try { ['tc:plays6', 'tc:plays7', 'tc:plays8', 'tc:plays9', 'tc:plays10', 'tc:plays11', 'playsStat'].forEach(function (k) { store(k, null); }); } catch (e) { /* بقايا النسخ التجريبية */ }
+    var c = store('tc:plays5');
+    if (c && c.v && !c.v.length) store('tc:plays5', null);   // نتيجة فارغة ما نحفظها
+    return tmCached('plays5', 3 * 864e5, function () {
       // ١) سينمانا: كل عنوان بيه «مسرحية»
       var cin = function (type) {
         var out = [];
@@ -3115,7 +3086,7 @@
         'GROUP BY ?item ?l ?c ORDER BY DESC(?sl) LIMIT 500', 7 * 864e5).catch(function () { return []; });
       // ٣) TMDB: أعمال عليها كلمة stage play
       var tmk = !tmOn() ? Promise.resolve([]) : tmdb('search/keyword', { query: 'stage play' }).then(function (d) {
-        var ids = (d.results || []).filter(function (k) { var n = String(k.name || '').toLowerCase(); return !/based on|adaptation/.test(n) && /stage play|filmed (stage|play|theat)|theat(er|re) (play|performance)/.test(n); }).slice(0, 4).map(function (k) { return k.id; }).join('|');
+        var ids = (d.results || []).slice(0, 4).map(function (k) { return k.id; }).join('|');
         return ids ? tmdb('discover/movie', { with_keywords: ids, with_original_language: 'ar', sort_by: 'popularity.desc' }).then(function (x) { return tmRow(x.results, 'movie', 20).then(function (l) { return l.map(function (it, i) { it._c = ((x.results[i] || {}).origin_country || [])[0] || ''; return it; }); }); }) : [];
       }).catch(function () { return []; });
       // ٠) إذا سينمانا عندها تصنيف للمسرح نجيب كل أعماله
@@ -3131,29 +3102,7 @@
       var cin2 = function (type) {
         return api('AdvancedSearch?' + qs({ level: 0, videoTitle: 'مسرحيه', staffTitle: '', year: '1900,2100', page: 0, type: type }), 6 * 3600e3).then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; });
       };
-      ST = { s: 0, w: 0, c: 0, t: 0, rej: 0, a: 0, as: 0 };
-      // ٤) أعمال سينمانا العربية (كوميدي/دراما/عائلي…) صفحة صفحة، ونقبل اللي وصفه يگول مسرحية — أغلب المسرحيات عنوانها بدون كلمة «مسرحية»
-      var arab = SRC.categories().then(function (cs) {
-        var ids = [];   // 2.7.2: أوصاف سينمانا ما تذكر «مسرحية» (فحص 3369 عمل لگى 0)، فهالمصدر انلغى
-        var jobs = [];
-        ids.forEach(function (id) { [1, 2].forEach(function (kind) {
-          jobs.push(function () {
-            var out = [];
-            return (function pg(n) {
-              return api('videosByCategoryAndLanguage?' + qs({ category_id: id, language_id: 9, videoKind: kind, orderby: 'desc', level: 0, offset: n * 30 }), 24 * 3600e3)
-                .then(function (d) { return mapList(d, kind === 2); }).catch(function () { return []; })
-                .then(function (l) {
-                  ST.as += l.length;
-                  l.forEach(function (x) { if (isPlayTxt(x) || descPlay(x.desc)) out.push(x); });
-                  if (onProg) onProg(ST.as, 0, out.length);
-                  return l.length >= 30 && n < 40 ? pg(n + 1) : out;
-                });
-            })(0);
-          });
-        }); });
-        return pool(jobs, 2).then(function (r) { var o = []; r.forEach(function (l) { o = o.concat(l || []); }); return o; });
-      }).catch(function () { return []; });
-      return Promise.all([cin('movies'), cin('series'), wd, tmk, cat, Promise.all([cin2('movies'), cin2('series')]).then(function (x) { return x[0].concat(x[1]); }), wikiPlayNames(), arab]).then(function (r) {
+      return Promise.all([cin('movies'), cin('series'), wd, tmk, cat, Promise.all([cin2('movies'), cin2('series')]).then(function (x) { return x[0].concat(x[1]); }), wikiPlayNames()]).then(function (r) {
         var wdMap = {};
         r[2].forEach(function (row) {
           if (!row || !row.l || !row.c) return;
@@ -3163,52 +3112,37 @@
         var add = function (x, reg) {
           if (seen[x.nb]) return; seen[x.nb] = 1;
           var o = lite(x); o.reg = reg || '';
-          // البلد: من تصنيفات سينمانا (عراقي، خليجي، شامي…)، وإذا ماكو من العنوان والوصف
-          if (!o.reg) { var cs = (x.cats || []).join(' '), tx = cs + ' ' + [x.title, x.raw && x.raw.other_title, x.desc].join(' ');
-            for (var k in PLAY_REG) if (new RegExp(PLAY_REG[k][2].split(' ').join('|')).test(cs)) { o.reg = k; break; }
-            if (!o.reg) for (var k2 in PLAY_REG) if (new RegExp(PLAY_REG[k2][2].split(' ').join('|')).test(tx)) { o.reg = k2; break; } }
+          if (!o.reg) { var cs = (x.cats || []).join(' '); for (var k in PLAY_REG) if (new RegExp(PLAY_REG[k][2].split(' ').join('|')).test(cs)) { o.reg = k; break; } }
           out.push(o);
         };
         r[0].concat(r[1], r[5]).forEach(function (x) {
-          // نتيجة بحث «مسرحية» نقبلها إذا الكلمة بالعنوان أو بالتصنيف، أو الوصف يقدّم العمل نفسه كمسرحية («مسرحية كوميدية…»، «تدور أحداث المسرحية…»)
-          // (مو أفلام «عن» فرقة مسرحية)
-          if (!isPlayTxt(x) && !descPlay(x.desc)) { ST.rej++; return; }
-          ST.s++;
+          // نتيجة بحث «مسرحية» نقبلها إذا الكلمة بأي عنوان أو بالتصنيف أو الوصف
+          var txt = [x.title, x.en, x.raw && x.raw.other_title, (x.cats || []).join(' '), x.desc].join(' ');
+          if (!/مسرح|\bplay\b|theat/i.test(txt)) return;
           var w = wdMap[playKey(x.title)]; if (w) w.used = 1;
           add(x, w ? regOfCountry(w.c) : '');
         });
-        r[3].forEach(function (x) { ST.t++; add(x, regOfCountry(x._c)); });
-        r[7].forEach(function (x) { var w = wdMap[playKey(x.title)]; if (w) w.used = 1; if (!seen[x.nb]) ST.a++; add(x, w ? regOfCountry(w.c) : ''); });
-        r[4].forEach(function (x) { ST.c++; var w = wdMap[playKey(x.title)]; if (w) w.used = 1; add(x, w ? regOfCountry(w.c) : ''); });
+        r[3].forEach(function (x) { add(x, regOfCountry(x._c)); });
+        r[4].forEach(function (x) { var w = wdMap[playKey(x.title)]; if (w) w.used = 1; add(x, w ? regOfCountry(w.c) : ''); });
         // ندور بسينمانا على كل اسم مسرحية نعرفه من ويكيبيديا و Wikidata (أفلام ومسلسلات، لأن سينمانا تحطها بالاثنين)
         var names = {}, list = [];
-        r[6].forEach(function (w) { var l = w.l.replace(/\s*\(.*?\)\s*/g, ' ').trim(), k = playKey(l); if (k.length >= 3 && !names[k]) { names[k] = 1; list.push({ l: l, reg: w.reg, sl: 5, y: w.y }); } });
-        Object.keys(wdMap).forEach(function (k) { var w = wdMap[k]; if (!w.used && k.length >= 3 && !names[k]) { names[k] = 1; list.push({ l: w.l, reg: regOfCountry(w.c), sl: w.sl, y: w.y }); } });
+        r[6].forEach(function (w) { var l = w.l.replace(/\s*\(.*?\)\s*/g, ' ').trim(), k = playKey(l); if (k.length >= 3 && !names[k]) { names[k] = 1; list.push({ l: l, reg: w.reg, sl: 5 }); } });
+        Object.keys(wdMap).forEach(function (k) { var w = wdMap[k]; if (!w.used && k.length >= 3 && !names[k]) { names[k] = 1; list.push({ l: w.l, reg: regOfCountry(w.c), sl: w.sl }); } });
         list.sort(function (a, b) { return b.sl - a.sl; }); list = list.slice(0, 260);
         var done = 0;
         return pool(list.map(function (w) {
           return function () {
             var k = playKey(w.l);
-            // الاسم لازم يطابق تماماً، وفوگها: يا مكتوب «مسرح» بالعنوان/التصنيف/الوصف، يا السنة نفس سنة المسرحية (±1).
-            // (قبل چانت أفلام بنفس الاسم أو اسم قريب تنحسب مسرحيات)
-            var found = function (x) {
-              var t = playKey(x.title), o = playKey(x.raw && x.raw.other_title);
-              var exact = t === k || o === k, part = !exact && k.length >= 5 && (t.indexOf(k) >= 0 || (o && o.indexOf(k) >= 0));
-              if (!exact && !part) return false;
-              if (isPlayTxt(x) || descPlay(x.desc)) return true;          // سينمانا نفسها تگول مسرحية
-              if (!exact || isAnim(x) || x.series) return false;          // كرتون أو مسلسل بنفس الاسم: لا
-              // فلم بنفس الاسم: ننقبله إلا إذا السنتين معروفات وبعيدات (أكثر من 6 سنين) — قبل چنا نطلب السنة دائماً فانرفضت مسرحيات حقيقية
-              return !(w.y && +x.year && Math.abs(+x.year - w.y) > 6);
-            };
+            var found = function (x) { var t = playKey(x.title), o = playKey(x.raw && x.raw.other_title); return t === k || o === k || (k.length >= 6 && (t.indexOf(k) >= 0 || (o && o.indexOf(k) >= 0))); };
             return Promise.all(['movies', 'series'].map(function (type) {
               return api('AdvancedSearch?' + qs({ level: 0, videoTitle: w.l, staffTitle: '', year: '1900,2100', page: 0, type: type }), 24 * 3600e3)
                 .then(function (d) { return mapList(d, type === 'series').filter(found); }).catch(function () { return []; });
             })).then(function (rr) {
-              rr[0].concat(rr[1]).forEach(function (x) { ST.w++; add(x, w.reg); });
+              rr[0].concat(rr[1]).forEach(function (x) { add(x, w.reg); });
               done++; if (onProg && done % 10 === 0) onProg(done, list.length, out.length);
             });
           };
-        }), 4).then(function () { store('playsStat', { yy: list.filter(function (w) { return w.y; }).length, s: ST.s, w: ST.w, c: ST.c, t: ST.t, rej: ST.rej, a: ST.a, as: ST.as, n: list.length, cin: r[0].length + r[1].length + r[5].length, cats: r[4].length, at: Date.now() }); return out; });
+        }), 4).then(function () { return out; });
       });
     });
   }
@@ -3224,17 +3158,14 @@
     $$('.fbar [data-r]', view).forEach(function (b) { b.onclick = function () { again(b.getAttribute('data-r'), sort, '.fbar [data-r="' + b.getAttribute('data-r') + '"]'); }; });
     $('.fbar [data-s]', view).onclick = function () { pick('الترتيب', S, sort, function (v) { again(reg, v, '.fbar [data-s]'); }, $('.fbar [data-s]', view)); };
     playsList(function (d, n, found) {
-      if (current === me && $('#g .grid-wait')) $('#g .grid-wait').textContent = n ? '⏳ أدور على المسرحيات بأسمائها… ' + d + ' / ' + n + ' (لكيت ' + found + ')' : '⏳ أفحص الأعمال العربية بسينمانا… ' + d + ' (لكيت ' + found + ' مسرحية)';
+      if (current === me && $('#g .grid-wait')) $('#g .grid-wait').textContent = '⏳ أدور على المسرحيات بأسمائها… ' + d + ' / ' + n + ' (لكيت ' + found + ')';
     }).then(function (l) {
       if (current !== me) return;
       remember(l);
-      var cnt = {}; l.forEach(function (x) { if (x.reg) cnt[x.reg] = (cnt[x.reg] || 0) + 1; });
-      $$('.fbar [data-r]', view).forEach(function (b) { var r = b.getAttribute('data-r'); if (r && !cnt[r] && r !== reg) b.hidden = true; });   // بلد ماكو منه شي: نشيل زره
       l = kidsFilter(l).filter(function (x) { return !reg || x.reg === reg; });
       l = sort === 'added' ? l.slice().sort(function (a, b) { return (+b.nb) - (+a.nb); }) : sortItems(l, sort);
       $('#g').innerHTML = l.length ? l.map(function (x) { return cardHTML(x); }).join('') : '<div class="msg">ماكو مسرحيات بهالفلتر' + (reg ? ' (ممكن بلدها مو معروف، شوف «الكل»)' : '') + '</div>';
       bindCards($('#g'));
-      var ps = store('playsStat'); if (ps) $('#g').insertAdjacentHTML('afterend', '<div class="hint" style="font-size:20px;color:#6f8193;margin-top:20px">مصادر: بحث سينمانا ' + ps.cin + ' (انقبل ' + ps.s + '، انرفض ' + ps.rej + ') · تصنيف المسرح ' + ps.cats + ' · أسماء ويكيبيديا ' + ps.n + (ps.yy != null ? ' (بسنة ' + ps.yy + ')' : '') + ' (لگينا ' + ps.w + ') · TMDB ' + ps.t + (ps.as != null ? ' · أعمال عربية فحصت ' + ps.as + ' (مسرحيات ' + ps.a + ')' : '') + '</div>');
       if (!$('.fbar', view).contains(document.activeElement)) focus($('.card', view));
     }).catch(function (e) { if (current === me) $('#g').innerHTML = errorBox(e); });
     focus($('.fbar .chip.on', view));
@@ -3570,7 +3501,7 @@
   /* ================= ✨ اكتشف ================= */
   function renderDiscover() {
     var R = ramadanNow();
-    var tiles = [['actors', '🎭', 'الممثلين', 'عرب وأجانب، حسب الشهرة'], ['plays', '🎪', 'المسرحيات', 'مصرية، خليجية، وغيرها'],
+    var tiles = [['actors', '🎭', 'الممثلين', 'عرب وأجانب، حسب الشهرة'], ['plays', '🎪', 'المسرحيات', 'مصرية، خليجية، عراقية، شامية'],
       ['tmach', '⏳', 'آلة الزمن', 'اختار سنة وشوف شنو جان ينعرض'],
       ['gems', '💎', 'جواهر مخفية', 'تقييم عالي ومحد سمع بيها'], ['studios', '🏢', 'المجموعات', 'حسب الشركة: مارفل، ديزني، Apple TV+…'], ['ramadan', '🌙', 'رمضان ' + (R ? R.y : 2027), R && R.days > 0 ? 'باقي ' + R.days + ' يوم' : 'مسلسلات الموسم']];
     view.innerHTML = '<div class="page"><div class="page-title">✨ اكتشف</div><div class="disc">' + tiles.map(function (t) {
