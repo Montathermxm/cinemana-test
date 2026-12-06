@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.6.2';
+  var VERSION = '2.6.3';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -279,6 +279,21 @@
     return $$('.f, input', L).filter(function (el) { return visible(el) && (L !== document.body || !$('#player').contains(el)); });
   }
   var lastRow = null;
+  // التلفزيون: صفوف الكروت تتحرك يمين/يسار بـ transform (طبقة GPU تتزحلق) بدل scrollLeft،
+  // لأن scrollLeft بصندوق overflow:hidden يعيد رسم كل صور الصف بكل ضغطة على متصفح التلفزيون
+  var TVX = !window.AndroidBridge && !window.__rotated && !/iPhone|iPad|iPod|Android/.test(navigator.userAgent);
+  if (TVX) document.documentElement.classList.add('tvx');
+  function slideX(cs) { if (cs._x == null) { var m = /translateX\((-?[\d.]+)px\)/.exec(cs.style.transform || ''); cs._x = m ? +m[1] : 0; } return cs._x; }
+  function slideTo(cs, nx) {
+    var max = Math.max(0, cs.scrollWidth - cs.clientWidth);
+    nx = Math.round(Math.max(0, Math.min(max, nx)));
+    if (nx === slideX(cs)) return;
+    cs._x = nx; cs.style.transform = nx ? 'translateX(' + nx + 'px)' : '';
+  }
+  function slideRow(cs, el) {
+    var box = cs.parentNode.getBoundingClientRect(), r = el.getBoundingClientRect();
+    slideTo(cs, slideX(cs) + (box.left + box.right) / 2 - (r.left + r.right) / 2);
+  }
   function focus(el, center) {
     if (!el) return;
     el.focus();
@@ -295,7 +310,9 @@
       }
       lastRow = row;
     }
-    try { el.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* old webOS */ }
+    var cs = el.parentNode;
+    if (TVX && cs && cs.classList && cs.classList.contains('cards')) slideRow(cs, el);
+    else try { el.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* old webOS */ }
     var g = el.closest('.grid');
     if (g && g._more && nearEnd(el, g)) g._more();
     if (el._onFocus) el._onFocus();
@@ -581,6 +598,7 @@
       if (neItems.length) html += rowHTML('🔔 حلقات جديدة من مسلسلاتك', neItems);
       var cw = cwList();
       if (cw.length) html += rowHTML('تابع المشاهدة', cw.map(cwItem), 'continue');
+      cwThumbs(me);
       html += '<div id="becRows"></div><div id="xRows"></div>';
       if (loggedIn()) html += '<div id="accRows"></div>';
       if (newly.length) html += rowHTML('الإصدارات الجديدة', newly, LOAD.newly);
@@ -641,6 +659,21 @@
         focus($('#heroPlay'));
       } else focus($('.card', view));
     });
+  }
+  // تابع المشاهدة القديم محفوظ بالصورة الكاملة بس: نجيب الصورة الصغيرة لكل واحد بالخلفية (وحدة وحدة، وقت ما تضغط)
+  function cwThumbs(me) {
+    var todo = cwList().filter(function (x) { return !x.thumb && !x.noThumb; }).slice(0, 24), k = 0;
+    if (!todo.length) return;
+    function next() {
+      if (current !== me || k >= todo.length) return;
+      if (Date.now() - keyAt < 900) { setTimeout(next, 1200); return; }
+      var x = todo[k++];
+      api('allVideoInfo/id/' + x.nb, 60 * 60e3).then(function (r) {
+        var o = norm(Array.isArray(r) ? r[0] : r), th = o && o.thumb && o.thumb !== o.img ? o.thumb : '';
+        var l = cwList(); l.forEach(function (y) { if (y.nb === x.nb) { if (th) y.thumb = th; else y.noThumb = 1; } }); store('cw', l);
+      }).catch(function () {}).then(function () { setTimeout(next, 1500); });
+    }
+    setTimeout(next, 4000);
   }
   function cwItem(x) {
     // الصورة الصغيرة (thumb): قبل چانت تنحفظ بس الصورة الكاملة، وهي ثقيلة كلش على التلفزيون
@@ -4729,8 +4762,8 @@
     var pk = $('#pick'); if (!pk.hidden) { var pl = $('.pick-list', pk); if (pl) pl.scrollTop += dy; e.preventDefault(); return; }
     var mn = e.target.closest && e.target.closest('#side'); if (mn) { $('#menu-nav').scrollTop += dy; e.preventDefault(); return; }   // العجلة فوق القائمة الجانبية تمررها هي
     var row = e.target.closest && e.target.closest('.cards, .frow .chips, .m-seasons');
-    if (row && Math.abs(dx) > Math.abs(dy)) { row.scrollLeft += dx; e.preventDefault(); return; }
-    if (row && e.shiftKey) { row.scrollLeft -= dy; e.preventDefault(); return; }
+    if (row && Math.abs(dx) > Math.abs(dy)) { if (TVX && row.classList.contains('cards')) slideTo(row, slideX(row) - dx); else row.scrollLeft += dx; e.preventDefault(); return; }
+    if (row && e.shiftKey) { if (TVX && row.classList.contains('cards')) slideTo(row, slideX(row) + dy); else row.scrollLeft -= dy; e.preventDefault(); return; }
     view.scrollTop += dy * 1.6;
     var g = $('.grid', view);
     if (g && g._more && view.scrollTop + view.clientHeight > view.scrollHeight - 400) g._more();

@@ -496,3 +496,9 @@ body.kids .nav[data-tab="actors"], body.kids .nav[data-tab="plays"], body.kids .
 
 #perfHud { position: fixed; top: 16px; left: 16px; z-index: 9999; background: rgba(0,0,0,.82); color: #9be9a8; font-size: 20px; line-height: 1.45; padding: 10px 16px; border-radius: 10px; pointer-events: none; max-width: 640px; direction: rtl; }
 #perfHud b { color: #fff; font-size: 26px; }
+
+/* 2.6.3 التلفزيون: الصفوف تتزحلق بـ transform، والقص على الصف نفسه */
+.tvx .cards { overflow: visible; will-change: transform; }
+.tvx .row, .tvx .strip { overflow: hidden; }
+/* تدرج الإعلان ونصه (ظل النص ثقيل بالرسم) كل واحد بطبقة: النزول للصفوف ما يعيد رسمهم */
+.hero::after, .hero-info { transform: translateZ(0); }
