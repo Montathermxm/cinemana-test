@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.5';
+  var VERSION = '2.7.6';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -273,10 +273,6 @@
     if (el.hidden || el.disabled) return false;
     var r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && el.offsetParent !== null && r.bottom > -2000 && r.top < 3200;
-  }
-  function focusables() {
-    var L = layer();
-    return $$('.f, input', L).filter(function (el) { return visible(el) && (L !== document.body || !$('#player').contains(el)); });
   }
   var lastRow = null;
   // التلفزيون: صفوف الكروت تتحرك يمين/يسار بـ transform (طبقة GPU تتزحلق) بدل scrollLeft،
@@ -1068,26 +1064,6 @@
     }
     // الطلبات لازم تمشي وحدة ورا الثانية حتى الترتيب يبقى صحيح
     return function () { var p = chain.then(next); chain = p.catch(function () {}); return p; };
-  }
-  // يلف على محمّل ويصفّي نتائجه: يجيب 3 صفحات سوا، ويكمل لحد ما يجمع عدد زين أو تخلص الصفحات
-  function filtered(loader, pred, sort) {
-    var cur = 0, ended = false, seen = {};
-    return function () {
-      var out = [], rounds = 0;
-      return (function step() {
-        if (ended) return Promise.resolve(out);
-        var ps = [cur, cur + 1, cur + 2].map(function (k) { return loader(k).catch(function () { return []; }); });
-        cur += 3; rounds++;
-        return Promise.all(ps).then(function (rs) {
-          rs.forEach(function (l) {
-            if (!l || !l.length) { ended = true; return; }
-            l.forEach(function (x) { if (!seen[x.nb]) { seen[x.nb] = 1; if (pred(x)) out.push(x); } });
-          });
-          if (out.length >= 24 || rounds >= 10) return sortItems(out, sort);
-          return step();
-        });
-      })();
-    };
   }
   // يضمن إن كل دفعة بيها عدد كافي حتى تمتلي الشاشة
   function fill(loader, min) {
@@ -2209,31 +2185,7 @@
 
   /* ================= 🎬 الإعلانات (يوتيوب) ================= */
   function ytId(u) { var m = String(u || '').match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/); return m ? m[1] : ''; }
-  var ytOk = {};
-  function ytEmbeddable(id) {
-    if (ytOk[id] != null) return Promise.resolve(ytOk[id]);
-    return xhr('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id))
-      .then(function () { ytOk[id] = true; return true; }, function () { ytOk[id] = false; return false; });
-  }
-  function ytSrc(id, muted) {
-    return 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&controls=0&rel=0&playsinline=1&modestbranding=1&iv_load_policy=3' +
-      (muted ? '&mute=1&loop=1&playlist=' + id : '');
-  }
   var heroT = 0, heroSetT = 0;
-  function heroTrailer(b) {
-    clearTimeout(heroT);
-    var box = $('#heroVid'); if (box) box.innerHTML = '';
-    if (store('noTrailers') || !b || !ytId(b.trailer)) return;
-    var id = ytId(b.trailer);
-    heroT = setTimeout(function () {
-      ytEmbeddable(id).then(function (ok) {
-        var bx = $('#heroVid');
-        if (!ok || !bx || !$('#player').hidden) return;
-        bx.innerHTML = '<iframe src="' + ytSrc(id, true) + '" allow="autoplay; encrypted-media" frameborder="0" tabindex="-1"></iframe>';
-        setTimeout(function () { var f = $('#heroVid iframe'); if (f) f.classList.add('on'); }, 2500);
-      });
-    }, 2500);
-  }
   // الإعلان يفتح بتطبيق يوتيوب بالتلفزيون (يوتيوب يرفض يشتغل داخل تطبيقات مثبّتة يدوياً)
   function openTrailer(url) {
     var id = ytId(url); if (!id) { toast('ماكو إعلان لهذا العنوان'); return; }
@@ -3784,10 +3736,11 @@
   }
   /* ---- 💾 الترجمة اللي نزّلتها بيدك تنحفظ لهالفيديو (آخر 30)، فترجع لحالها من تطلع وترجع بدون تنزيل جديد ---- */
   // تنحفظ على التخزين (localStorage) مو بالرام، وما تنقرا إلا من تفتح نفس الفيديو؛ الحد 30 ترجمة أو ~2 مليون حرف (صندوق التخزين ~5 مليون ومشترك ويا باقي الكاش) والأقدم ينمسح
-  function osuGet(nb) { try { return JSON.parse(localStorage.getItem('osu:' + nb)); } catch (e) { return null; } }
+  function osuGet(nb) { return subGet('osu:' + nb); }
   function osuPut(nb, o) { try { localStorage.setItem('osu:' + nb, JSON.stringify(o)); return true; } catch (e) { return false; } }
-  function osuSave(nb, sub, text) {
-    var key = 'osu:' + nb, idx = (store('osuIdx') || []).filter(function (k) { return k !== key; }), tot = text.length;
+  // مكان واحد لكل الترجمات المحفوظة: اللي تنزّلها (osu:) والعربية الآلية (osc:)، بقائمة وحدة osuIdx وحد واحد
+  function subSave(key, obj) {
+    var text = obj.t || '', idx = (store('osuIdx') || []).filter(function (k) { return k !== key; }), tot = text.length;
     idx = idx.filter(function (k) {   // نخلي الأحدث لحد ما نوصل الحد، والباقي ينمسح
       var n = 0; try { n = (localStorage.getItem(k) || '').length; } catch (e) { /* */ }
       if (n && tot + n <= 2e6) { tot += n; return true; }
@@ -3796,8 +3749,18 @@
     idx.unshift(key);
     (store('osuIdx') || []).forEach(function (k) { if (idx.indexOf(k) < 0) try { localStorage.removeItem(k); } catch (e) { /* */ } });
     store('osuIdx', idx);
-    if (!osuPut(nb, { t: text, l: sub.label, u: sub.url, on: 1 })) { freeSpace(key); osuPut(nb, { t: text, l: sub.label, u: sub.url, on: 1 }); }
+    var put = function () { try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch (e) { return false; } };
+    if (!put()) { freeSpace(key); put(); }
   }
+  function subGet(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+  (function () {   // نقل قائمة الترجمات الآلية القديمة (oscIdx) للقائمة الوحدة، مرة وحدة
+    var old = store('oscIdx'); if (!old) return;
+    var idx = store('osuIdx') || [];
+    old.forEach(function (k) { if (idx.indexOf(k) < 0) idx.push(k); });
+    store('osuIdx', idx.slice(0, 30)); idx.slice(30).forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* */ } });
+    try { localStorage.removeItem('oscIdx'); } catch (e) { /* */ } storeFlush();
+  })();
+  function osuSave(nb, sub, text) { subSave('osu:' + nb, { t: text, l: sub.label, u: sub.url, on: 1 }); }
   function osuLoad(nb) {   // ترجع الترجمة المحفوظة (أو null)، و on = آخر مرة چانت هي المختارة
     var o = osuGet(nb); if (!o || !o.t) return null;
     return { sub: { url: o.u, label: o.l + ' 💾', ext: 'srt', cues: parseCues(o.t) }, on: !!o.on };
@@ -3806,7 +3769,7 @@
   /* ---- 🌍 ترجمة عربية تلقائية: إذا العمل أجنبي وماكو ترجمة عربية بسينمانا، نجيبها من OpenSubtitles (حتى الآلية) ---- */
   function autoArabicSubs(item, show, tok) {
     if (!osKey() || store('autoArSubs') === false || store('subOff')) return;
-    var key = 'osc:' + item.nb, saved = store(key);
+    var key = 'osc:' + item.nb, saved = subGet(key);
     var apply = function (text, label, id) {
       if (P.tok !== tok) return;
       var sub = { url: 'opensubtitles:' + id, label: label, ext: 'srt', cues: parseCues(text) };
@@ -3823,10 +3786,7 @@
         if (!ar || P.tok !== tok) return;
         return osDownload(ar.id).then(function (r) {
           var text = decodeText(r.buf), label = 'عربي' + (ar.auto ? ' (آلي)' : ' (إنترنت)');
-          // نحفظ آخر 12 ترجمة حتى ما ينحسب تنزيل جديد كل مرة
-          var idx = (store('oscIdx') || []).filter(function (k) { return k !== key; }); idx.unshift(key);
-          idx.slice(12).forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* */ } }); storeFlush();
-          store('oscIdx', idx.slice(0, 12)); store(key, { t: text, l: label, id: ar.id });
+          subSave(key, { t: text, l: label, id: ar.id });   // تنحفظ ويا باقي الترجمات حتى ما ينحسب تنزيل جديد كل مرة
           apply(text, label, ar.id);
         });
       }).catch(function () {});
