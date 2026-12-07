@@ -153,3 +153,5 @@ html.web-app { background: #000; }
 .web-app.land #osd { padding-left: calc(40px + var(--sal, 0px)); padding-right: calc(40px + var(--sar, 0px)); }
 .web-app.land #playerBack { left: calc(40px + var(--sal, 0px)); }
 .web-app.land #subs { left: calc(40px + var(--sal, 0px)); right: calc(40px + var(--sar, 0px)); }
+/* شريط التحكم المخفي ما ينلمس: اللمسة تروح للفيديو وتطلّع الشريط بس (2.7.5) */
+.web-touch #player:not(.osd) #osd { pointer-events: none; }

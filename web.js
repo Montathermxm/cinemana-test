@@ -189,10 +189,14 @@
       var live = function (f) { lastF = f; var fl = document.getElementById('barFill'), kn = document.getElementById('barKnob'); if (fl) fl.style.width = (f * 100) + '%'; if (kn) kn.style.left = (f * 100) + '%';
         var tip = document.getElementById('seektip'), v = document.getElementById('video');
         if (tip && v && v.duration) { var s2 = Math.floor(f * v.duration), h = Math.floor(s2 / 3600), m2 = Math.floor(s2 % 3600 / 60), x = s2 % 60; tip.hidden = false; tip.style.left = (f * 100) + '%'; tip.textContent = (h ? h + ':' + (m2 < 10 ? '0' : '') : '') + m2 + ':' + (x < 10 ? '0' : '') + x; } };
-      sb.addEventListener('touchstart', function (e) { drag = true; live(frac(e.touches[0])); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+      // الشريط مخفي (أو لسه طالع قبل أقل من نص ثانية): اللمسة بس تطلّع الأزرار، ما تقدّم ولا ترجّع (2.7.5)
+      var pl2 = document.getElementById('player'), osdAt = 0, osdOn = function () { return pl2 && pl2.classList.contains('osd'); };
+      if (pl2) new MutationObserver(function () { if (osdOn()) { if (!osdAt) osdAt = Date.now(); } else osdAt = 0; }).observe(pl2, { attributes: true, attributeFilter: ['class'] });
+      sb.addEventListener('touchstart', function (e) { if (!osdOn() || Date.now() - osdAt < 450) { drag = false; return; } drag = true; live(frac(e.touches[0])); e.preventDefault(); e.stopPropagation(); }, { passive: false });
       sb.addEventListener('touchmove', function (e) { if (!drag) return; live(frac(e.touches[0])); e.preventDefault(); e.stopPropagation(); }, { passive: false });
       sb.addEventListener('touchend', function (e) {
-        if (!drag) return; drag = false; e.preventDefault(); e.stopPropagation();
+        if (!drag) { e.preventDefault(); e.stopPropagation(); return; }   // لمسة تجاهلناها: لا click وهمي
+        drag = false; e.preventDefault(); e.stopPropagation();
         var v = document.getElementById('video'); if (v && v.duration) v.currentTime = lastF * v.duration;
         var tip = document.getElementById('seektip'); setTimeout(function () { if (tip) tip.hidden = true; }, 900);
       }, { passive: false });
