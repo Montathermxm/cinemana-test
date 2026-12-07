@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.4';
+  var VERSION = '2.7.5';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -46,7 +46,7 @@
     } catch (e) { delete STM[k]; return null; }
   }
   // كاشات نقدر نرجع نجيبها من النت. نمسحها من الأثقل (ترجمات محفوظة، قوائم TMDB، الصفحات) حتى يرجع مكان للبيانات المهمة
-  var CACHE_KEYS = /^(osc:|tc:|c:|plays|tmCin$|tmMatch$|oscIdx$|actN)/;
+  var CACHE_KEYS = /^(osc:|osu:|osuIdx$|tc:|c:|plays|tmCin$|tmMatch$|oscIdx$|actN)/;
   function freeSpace(keep) {
     try {
       var ks = Object.keys(localStorage).filter(function (x) { return x !== keep && CACHE_KEYS.test(x); });
@@ -3782,6 +3782,27 @@
       return osReq('GET', j.link, null, {}, 'arraybuffer').then(function (buf) { return { buf: buf, left: j.remaining }; });
     });
   }
+  /* ---- 💾 الترجمة اللي نزّلتها بيدك تنحفظ لهالفيديو (آخر 30)، فترجع لحالها من تطلع وترجع بدون تنزيل جديد ---- */
+  // تنحفظ على التخزين (localStorage) مو بالرام، وما تنقرا إلا من تفتح نفس الفيديو؛ الحد 30 ترجمة أو ~2 مليون حرف (صندوق التخزين ~5 مليون ومشترك ويا باقي الكاش) والأقدم ينمسح
+  function osuGet(nb) { try { return JSON.parse(localStorage.getItem('osu:' + nb)); } catch (e) { return null; } }
+  function osuPut(nb, o) { try { localStorage.setItem('osu:' + nb, JSON.stringify(o)); return true; } catch (e) { return false; } }
+  function osuSave(nb, sub, text) {
+    var key = 'osu:' + nb, idx = (store('osuIdx') || []).filter(function (k) { return k !== key; }), tot = text.length;
+    idx = idx.filter(function (k) {   // نخلي الأحدث لحد ما نوصل الحد، والباقي ينمسح
+      var n = 0; try { n = (localStorage.getItem(k) || '').length; } catch (e) { /* */ }
+      if (n && tot + n <= 2e6) { tot += n; return true; }
+      try { localStorage.removeItem(k); } catch (e) { /* */ } return false;
+    }).slice(0, 29);
+    idx.unshift(key);
+    (store('osuIdx') || []).forEach(function (k) { if (idx.indexOf(k) < 0) try { localStorage.removeItem(k); } catch (e) { /* */ } });
+    store('osuIdx', idx);
+    if (!osuPut(nb, { t: text, l: sub.label, u: sub.url, on: 1 })) { freeSpace(key); osuPut(nb, { t: text, l: sub.label, u: sub.url, on: 1 }); }
+  }
+  function osuLoad(nb) {   // ترجع الترجمة المحفوظة (أو null)، و on = آخر مرة چانت هي المختارة
+    var o = osuGet(nb); if (!o || !o.t) return null;
+    return { sub: { url: o.u, label: o.l + ' 💾', ext: 'srt', cues: parseCues(o.t) }, on: !!o.on };
+  }
+  function osuOn(nb, url) { var o = osuGet(nb); if (!o) return; var on = url === o.u ? 1 : 0; if (o.on !== on) { o.on = on; osuPut(nb, o); } }
   /* ---- 🌍 ترجمة عربية تلقائية: إذا العمل أجنبي وماكو ترجمة عربية بسينمانا، نجيبها من OpenSubtitles (حتى الآلية) ---- */
   function autoArabicSubs(item, show, tok) {
     if (!osKey() || store('autoArSubs') === false || store('subOff')) return;
@@ -3823,8 +3844,11 @@
         toast('جاي أنزّل الترجمة…', 2000);
         osDownload(o.s.id).then(function (r) {
           var sub = { url: 'opensubtitles:' + o.s.id, label: (o.s.lang === 'ar' ? 'عربي' : 'English') + (o.s.auto ? ' (آلي)' : ' (إنترنت)'), ext: 'srt' };
-          sub.cues = parseCues(decodeText(r.buf));
-          P.subs.push(sub); P.sub = sub; P.cues = sub.cues;
+          var text = decodeText(r.buf);
+          sub.cues = parseCues(text);
+          P.subs = P.subs.filter(function (x) { return x.url !== sub.url; });
+          P.subs.push(sub); P.sub = sub; P.cues = sub.cues; P.userSub = true;
+          if (P.item) osuSave(P.item.nb, sub, text);
           toast('✅ اشتغلت الترجمة' + (r.left != null ? ' — باقي لك ' + r.left + ' تنزيل اليوم' : '') + '. إذا ما مضبوطة استخدم الزر الأصفر والأزرق', 6000);
         }).catch(function (e) { plog('ترجمة: تنزيل فشل', { to: String(e.status || e.message).slice(0, 70) }); toast('❌ ما زبط التنزيل: ' + (e.status === 406 || e.status === 429 ? 'خلص حد التنزيل اليومي' : e.message), 6000); });
       });
@@ -4377,6 +4401,11 @@
     subsP.then(function (subs) {
       if (P.tok !== playTok) return;
       P.subs = subs.concat(P.subs.filter(function (s) { return /^opensubtitles:/.test(s.url); }));
+      var mine = osuLoad(item.nb);   // ترجمة نزّلتها قبل لهالفيديو
+      if (mine) {
+        P.subs = P.subs.filter(function (s) { return s.url !== mine.sub.url; }); P.subs.push(mine.sub);
+        if (mine.on && !P.sub) { setSub(mine.sub); P.userSub = true; return; }
+      }
       var ar = subs.filter(function (s) { return s.label === 'عربي'; })[0] || subs[0] || null;
       // الأعمال العربية والمدبلجة: بدون ترجمة إلا إذا شغّلتها انت لهالعمل
       var noSubs = (speaksArabic(item) || (show && speaksArabic(show))) && !store('subOn:' + (item.root || item.nb));
@@ -4809,6 +4838,7 @@
           if (o.bg) { store('subBg', !store('subBg')); applyLook(); return; }
           if (o.shift !== undefined) { shiftSubs(o.shift); setTimeout(function () { $('#btnS').click(); focus($$('#menu button')[o.shift < 0 ? opts.length - 3 : o.shift > 0 ? opts.length - 2 : opts.length - 1]); }, 0); return; }
           setSub(o.s); P.userSub = true;
+          if (P.item) osuOn(P.item.nb, o.s && o.s.url);
           if (P.item && (speaksArabic(P.item) || (P.show && speaksArabic(P.show)))) store('subOn:' + (P.item.root || P.item.nb), !!o.s || null);   // يخص هالعمل بس
           else store('subOff', !o.s);
         });
