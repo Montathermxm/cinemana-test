@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.3';
+  var VERSION = '2.8.4';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4547,7 +4547,7 @@
     });
     var playTok = P.tok = (P.tok || 0) + 1;
     // ✂️ المقص: skippingDurations = لقطات تنقطع بالمشاهدة العائلية (مو المقدمة). المقدمة من allVideoInfo.introSkipping
-    P.skip = []; P.cuts = []; P.cutNext = 0; store('cutProbe', { nb: item.nb, t: item.title || '' });
+    P.skip = []; P.cuts = []; P.cutNext = 0; P.cutJ = null; P.cutJAt = 0; cutMask(false); store('cutProbe', { nb: item.nb, t: item.title || '' });
     $('#btnCut').hidden = true;
     api('skippingDurations/id/' + item.nb, 10 * 60e3).then(function (d) {
       if (P.tok !== playTok) return;
@@ -4663,7 +4663,7 @@
   window.__closePlayer = function () { if (!P.el.hidden) closePlayer(); };   // زر الرجوع باللمس (الويب/الأندرويد)
   function closePlayer() {
     P.tok = (P.tok || 0) + 1;   // أي طلب تشغيل معلّق ما يشتغل بعد الإغلاق
-    savePos(); hideNextCard(); stopCanvas();
+    savePos(); hideNextCard(); stopCanvas(); clearTimeout(P.cutTm); cutMask(false);
     if (lastFit === 'tvzoom') setTvAspect('16x9');
     lastFit = null;
     clearTimeout(stallT);
@@ -4748,16 +4748,36 @@
     toast(cutOn() ? '✂️ المقص شغّال: اللقطات تنقطع وحدها' : 'المقص انطفى', 2500);
     cutCheck();
   }
-  // إذا الوقت داخل لقطة مقصوصة نطفر لنهايتها، وإذا قربت لقطة نضبط مؤقت دقيق حتى ما تبين ولا لحظة
+  // إذا الوقت داخل لقطة مقصوصة نطفر لنهايتها (مرة وحدة لكل لقطة)، والشاشة سودة والصوت مكتوم لحد ما نطلع منها.
+  // التلفزيون ممكن يوگف بعد الطفرة قبل نهاية اللقطة (أقرب keyframe) أو يرجع وقت قديم وهو بعده يطفر،
+  // فما نطفر مرة ثانية لنفس اللقطة: نخليها تمشي وهي مخفية (قبل چان يعيد الطفرة بلا نهاية)
+  function cutMask(on) {
+    var m = $('#cutMask'), v = P.v;
+    if (!m) { m = document.createElement('div'); m.id = 'cutMask'; m.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;background:#000;display:none'; $('#vbox').appendChild(m); }
+    if (on === !!P.cutMasked) return;
+    P.cutMasked = on; m.style.display = on ? 'block' : 'none';
+    if (on) { P.cutMuted = v.muted; v.muted = true; } else v.muted = !!P.cutMuted;
+  }
   function cutCheck() {
     clearTimeout(P.cutTm);
-    if (!cutOn() || !P.cuts || !P.cuts.length) return;
-    var v = P.v, t = v.currentTime;
+    var v = P.v;
+    if (!cutOn() || !P.cuts || !P.cuts.length) { cutMask(false); return; }
+    if (v.seeking) return;
+    var t = v.currentTime, now = Date.now();
+    if (P.cutJ && now - P.cutJAt < 1500 && t < P.cutJ.a) return;   // بعد الطفرة مباشرة التلفزيون ممكن يگول وقت قديم/صفر: نتجاهله
     for (var i = 0; i < P.cuts.length; i++) {
       var c = P.cuts[i];
-      if (t >= c.a - 0.05 && t < c.b - 0.2) { v.currentTime = c.b; if (Date.now() - (P.cutToast || 0) > 4000) { P.cutToast = Date.now(); toast('✂️', 900); } return; }
-      if (c.a > t) { if (!v.paused && c.a - t < 1.5) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - t) * 1000 / (v.playbackRate || 1) - 30)); return; }
+      if (t >= c.a - 0.1 && t < c.b) {
+        cutMask(true);
+        if (P.cutJ === c && now - P.cutJAt < 15000) return;   // طفرنا لهاي اللقطة قبل شوية: نخليها تخلص وهي مخفية
+        P.cutJ = c; P.cutJAt = now;
+        v.currentTime = Math.min(c.b + 0.4, (v.duration || 1e9) - 1);
+        if (now - (P.cutToast || 0) > 4000) { P.cutToast = now; toast('✂️', 900); }
+        return;
+      }
+      if (c.a > t) { cutMask(false); if (!v.paused && c.a - t < 1.5) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - t) * 1000 / (v.playbackRate || 1) - 60)); return; }
     }
+    cutMask(false);
   }
   function skipIntro() {
     var v = P.v;
@@ -4880,7 +4900,8 @@
     if (v.currentTime > 0) P.lastT = v.currentTime;
     cutCheck();
     var seg = null;
-    for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
+    var calm = !v.seeking && !P.cutMasked && !(P.cutJAt && Date.now() - P.cutJAt < 5000) && !(v.currentTime < 1 && P.lastT > 60);   // وقت الطفرة التلفزيون ممكن يگول 0 لحظة
+    if (calm) for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
     P.seg = seg;
     var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (!seg && document.activeElement === sb) sb.blur(); }   // ما يتحدد وحده: OK تطلّع شريط التحكم
     for (var i = 0; i < c.length; i++) { if (c[i].a > t) break; if (t <= c[i].b) { txt = c[i].t; break; } }
