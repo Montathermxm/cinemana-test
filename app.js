@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.7';
+  var VERSION = '2.8.8';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -653,6 +653,7 @@
       html += '<div id="becRows"></div><div id="xRows"></div>';
       if (loggedIn()) html += '<div id="accRows"></div>';
       if (newly.length) html += rowHTML('الإصدارات الجديدة', newly, LOAD.newly);
+      html += '<div id="arRows"></div>';
       if (tmOn()) html += studiosRow();   // شريط ثابت: ما يجيب شي لحد ما تختار مجموعة
       if (topm.length) html += rowHTML('🔥 الأفلام الأعلى تقييماً هذا الموسم', topm, LOAD.top('movies'));
       if (tops.length) html += rowHTML('🔥 المسلسلات الأعلى تقييماً هذا الموسم', tops, LOAD.top('series'));
@@ -663,6 +664,7 @@
       bindCards(); bindStudioTiles(view); lazyRows(view); hudPageAt = performance.now();
       if (window.__homeReady) window.__homeReady();
       becauseRows($('#becRows'), me);
+      arabicRows($('#arRows'), me);
       extraHomeRows($('#xRows'), me);
       if (loggedIn()) {
         Promise.all([accContinue().catch(function () { return []; }), accList(KIND.watchlist).catch(function () { return []; }), accList(KIND.favorites).catch(function () { return []; })]).then(function (a) {
@@ -3639,6 +3641,44 @@
           remember(l);
           whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML(S.t, l.slice(0, 20), seasonLoader(S, kids, l)); bindCards(d); });
         }).catch(function () {});
+      });
+    });
+  }
+  // 🇮🇶 أحدث الأفلام والمسلسلات العربية (صوت عربي، لغة سينمانا 9): الأحدث سنة ثم الأحدث إضافة.
+  // تنحفظ ساعة وتتحدث بالخلفية كل ما تفتح الرئيسية (persisted)، و«عرض المزيد» يكمّل من سينمانا
+  function arabicLatest(kind, f) {
+    var y = Math.max(new Date().getFullYear(), 2026);
+    return langLoader(kind, '9', '', f || { year: (y - 1) + ',' + (y + 1), star: '', sort: 'added' });
+  }
+  function arabicRows(box, me) {
+    if (!box || isKids()) return;
+    var mk = function (kind) {
+      return persisted(kind === 2 ? 'ars' : 'arm', function () {
+        var ld = arabicLatest(kind);
+        return ld().then(function (a) { return a.length >= 20 ? a : ld().then(function (b) { return a.concat(b); }); }).then(function (l) {
+          // اللي ما نعرف أصله: نسأل TMDB (4 سوا، محفوظ) حتى نشيل المدبلج التركي وغيره
+          var amb = tmOn() ? l.filter(function (x) { return !arabCat(x) && !tmMatches()[x.root || x.nb]; }).slice(0, 40) : [];
+          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l; });
+        }).then(function (l) {
+          l = l.filter(function (x) { return !dubForeign(x); });   // بلا المدبلج (كرتون وتركي…)
+          l.sort(function (a, b) { return (+b.year || 0) - (+a.year || 0); });   // ثابت: نفس السنة تبقى بترتيب الإضافة
+          return l.slice(0, 40).map(slim);
+        });
+      }, 3600e3).catch(function () { return []; });
+    };
+    var d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d1); box.appendChild(d2);
+    var more = function (kind, first) {
+      var ld = null, seen = {};
+      return function (p) {
+        if (!p) { ld = arabicLatest(kind, { year: '', star: '', sort: 'added' }); seen = {}; first.forEach(function (x) { seen[x.nb] = 1; }); return Promise.resolve(first); }
+        return ld().then(function (l) { return l.filter(function (x) { if (seen[x.nb] || dubForeign(x)) return false; seen[x.nb] = 1; return true; }); });
+      };
+    };
+    [[1, d1, '🎬 أحدث الأفلام العربية'], [2, d2, '📺 أحدث المسلسلات العربية']].forEach(function (r) {
+      mk(r[0]).then(function (l) {
+        if (current !== me || l.length < 4) return;
+        remember(l);
+        whenIdle(function () { if (current !== me) return; r[1].innerHTML = rowHTML(r[2], l.slice(0, 20), more(r[0], l)); bindCards(r[1]); });
       });
     });
   }
