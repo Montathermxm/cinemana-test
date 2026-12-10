@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.4';
+  var VERSION = '2.8.5';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4547,7 +4547,7 @@
     });
     var playTok = P.tok = (P.tok || 0) + 1;
     // ✂️ المقص: skippingDurations = لقطات تنقطع بالمشاهدة العائلية (مو المقدمة). المقدمة من allVideoInfo.introSkipping
-    P.skip = []; P.cuts = []; P.cutNext = 0; P.cutJ = null; P.cutJAt = 0; cutMask(false); store('cutProbe', { nb: item.nb, t: item.title || '' });
+    P.skip = []; P.cuts = []; P.cutNext = 0; P.cutJ = null; P.cutJAt = 0; P.cutHold = null; cutMask(false); store('cutProbe', { nb: item.nb, t: item.title || '' });
     $('#btnCut').hidden = true;
     api('skippingDurations/id/' + item.nb, 10 * 60e3).then(function (d) {
       if (P.tok !== playTok) return;
@@ -4761,21 +4761,31 @@
   function cutCheck() {
     clearTimeout(P.cutTm);
     var v = P.v;
-    if (!cutOn() || !P.cuts || !P.cuts.length) { cutMask(false); return; }
+    if (!cutOn() || !P.cuts || !P.cuts.length) { P.cutHold = null; cutMask(false); return; }
     if (v.seeking) return;
-    var t = v.currentTime, now = Date.now();
-    if (P.cutJ && now - P.cutJAt < 1500 && t < P.cutJ.a) return;   // بعد الطفرة مباشرة التلفزيون ممكن يگول وقت قديم/صفر: نتجاهله
+    var t = v.currentTime, now = Date.now(), H = P.cutHold;
+    // بعد الطفرة: الشاشة تبقى سودة لحد ما نتأكد الفيديو دا يمشي فعلاً بعد نهاية اللقطة
+    // (التلفزيون يگول وقت الهدف قبل ما يوصله، ويعرض فريمات من أقرب keyframe داخل اللقطة)
+    if (H) {
+      if ((now - H.at > 2000 && (t < H.c.a - 1 || t > H.c.b + 8)) || now - H.at > (H.c.b - H.c.a) * 1000 + 20000) { P.cutHold = null; }   // المستخدم راح لمكان ثاني
+      else {
+        if (t >= H.c.b && t > H.lastT + 0.02 && now - H.at > 500) H.ok++;
+        H.lastT = t;
+        if (H.ok < 2) { cutMask(true); return; }
+        P.cutHold = null;
+      }
+    }
     for (var i = 0; i < P.cuts.length; i++) {
       var c = P.cuts[i];
-      if (t >= c.a - 0.1 && t < c.b) {
+      if (t >= c.a - 0.5 && t < c.b) {   // نطفر قبل ما تبدي اللقطة بنص ثانية
         cutMask(true);
         if (P.cutJ === c && now - P.cutJAt < 15000) return;   // طفرنا لهاي اللقطة قبل شوية: نخليها تخلص وهي مخفية
-        P.cutJ = c; P.cutJAt = now;
+        P.cutJ = c; P.cutJAt = now; P.cutHold = { c: c, at: now, ok: 0, lastT: 1e9 };
         v.currentTime = Math.min(c.b + 0.4, (v.duration || 1e9) - 1);
         if (now - (P.cutToast || 0) > 4000) { P.cutToast = now; toast('✂️', 900); }
         return;
       }
-      if (c.a > t) { cutMask(false); if (!v.paused && c.a - t < 1.5) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - t) * 1000 / (v.playbackRate || 1) - 60)); return; }
+      if (c.a > t) { cutMask(false); if (!v.paused && c.a - t < 2) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - 0.5 - t) * 1000 / (v.playbackRate || 1) - 60)); return; }
     }
     cutMask(false);
   }
