@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.0';
+  var VERSION = '2.9.1';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -1652,12 +1652,25 @@
       bindCards(); focus($('.card', view));
     }).catch(function (e) { view.innerHTML = errorBox(e); bindRetry(); });
   }
+  // الحلقات: videoSeason/id/<رقم المسلسل>. إذا فشل (مثل «عنبر الموت»: HTTP 400) أو رجع فارغ،
+  // نشوف allVideoInfo: إذا الرقم حلقة نجرب رقم المسلسل الأصلي (rootSeries)، وإذا ماكو نعرض العمل نفسه كحلقة وحدة
+  function seasonList(root) {
+    var vs = function (id) { return api('videoSeason/id/' + id).then(function (d) { var l = asList(d); if (!l.length) throw new Error('empty'); return { root: String(id), list: l }; }); };
+    return vs(root).catch(function (e0) {
+      return api('allVideoInfo/id/' + root).then(function (d) {
+        var r = (Array.isArray(d) ? d[0] : d) || {}, rs = r.rootSeries && r.rootSeries !== '0' ? String(r.rootSeries) : '';
+        var self = function () { if (r.nb || r.id) return { root: String(root), list: [r] }; throw e0; };
+        return rs && rs !== String(root) ? vs(rs).catch(self) : self();
+      });
+    });
+  }
   function loadSeasons(show, me) {
     var root = show.root || show.nb;
     $('#eps').innerHTML = '<div class="hint" style="font-size:26px;color:#9fb0c2">جاري تحميل الحلقات…</div>';
-    api('videoSeason/id/' + root).then(function (d) {
+    seasonList(root).then(function (d) {
       if (current !== me) return;
-      var eps = asList(d).map(function (o) { return norm(o); }).filter(function (e) { return e.nb; });
+      if (d && d.root && d.root !== root) { root = d.root; show.root = root; }
+      var eps = asList(d && d.list).map(function (o) { return norm(o); }).filter(function (e) { return e.nb; });
       if (!eps.length) { $('#eps').innerHTML = '<div class="hint" style="font-size:26px">ماكو حلقات</div>'; return; }
       eps.sort(function (a, b) { return (+a.season || 0) - (+b.season || 0) || (+a.ep || 0) - (+b.ep || 0); });
       var bySeason = {};
@@ -2662,6 +2675,7 @@
   function tmSave() {
     clearTimeout(tmSaveT);
     tmSaveT = setTimeout(function () {
+      if (Date.now() - keyAt < 1500) { tmSave(); return; }   // حفظ كبير: مو وانت تضغط
       var m = tmMatches(), ks = Object.keys(m);
       if (ks.length > 2500) ks.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); }).slice(0, ks.length - 2000).forEach(function (k) { delete m[k]; });
       store('tmMatch', m);
@@ -2727,6 +2741,7 @@
   function tmcSave() {
     clearTimeout(tmcSaveT);
     tmcSaveT = setTimeout(function () {
+      if (Date.now() - keyAt < 1500) { tmcSave(); return; }
       var m = tmCin(), ks = Object.keys(m);
       if (ks.length > 3000) ks.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); }).slice(0, ks.length - 2500).forEach(function (k) { delete m[k]; });
       store('tmCin', m);
@@ -2764,9 +2779,12 @@
     return p;
   }
   // قائمة نتائج TMDB ← الموجود منها بسينمانا (بنفس الترتيب)
-  function tmRow(results, kind, max) {
+  // ينتظر لحد ما توكف ضغط (1.2 ثانية): شغل الخلفية ما يصير وانت تتنقل
+  function idleP() { return new Promise(function (ok) { (function w() { if (Date.now() - keyAt < 1200) setTimeout(w, 500); else ok(); })(); }); }
+  // bg: شغل خلفية (أشرطة الرئيسية): 2 سوا بس، وكل وحدة تنتظر لحد ما توكف ضغط
+  function tmRow(results, kind, max, bg) {
     var l = (results || []).slice(0, max || 30);
-    return pool(l.map(function (r) { return function () { return tmToCinemana(r, kind || r.media_type); }; }), 4).then(function (rs) {
+    return pool(l.map(function (r) { return function () { return (bg ? idleP() : Promise.resolve()).then(function () { return tmToCinemana(r, kind || r.media_type); }); }; }), bg ? 2 : 4).then(function (rs) {
       var seen = {}; return rs.filter(function (x) { if (!x || seen[x.nb]) return false; seen[x.nb] = 1; return true; });
     });
   }
@@ -2805,7 +2823,7 @@
       if (!document.body.contains(c)) continue;
       tmCardBusy++; tmCardN++;
       (function (c) {
-        tmMatchItem(cache[c.getAttribute('data-nb')]).then(function (r) { if (r) tmPutBadge(c, r); }).then(function () { tmCardBusy--; setTimeout(tmCardPump, 120); });
+        tmMatchItem(cache[c.getAttribute('data-nb')]).then(function (r) { if (r) return idleP().then(function () { if (document.body.contains(c)) tmPutBadge(c, r); }); }).then(function () { tmCardBusy--; setTimeout(tmCardPump, 120); });
       })(c);
     }
   }
@@ -3627,7 +3645,7 @@
       })).then(function (rs) {
         var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
         if (!all.length) return null;
-        return tmRow(all, 'movie', all.length).then(function (l) { l = l.map(lite); return { l: kids ? l.filter(kidsOk) : l, end: from + SSN_PG > Math.min(tp, SSN_MAXPG) }; });
+        return tmRow(all, 'movie', all.length, true).then(function (l) { l = l.map(lite); return { l: kids ? l.filter(kidsOk) : l, end: from + SSN_PG > Math.min(tp, SSN_MAXPG) }; });
       });
     });
   }
@@ -3692,7 +3710,7 @@
     })).then(function (rs) {
       var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
       if (!all.length) return null;
-      return pool(all.map(function (r) { return function () { return tmToCinemana(r, kind === 2 ? 'tv' : 'movie').then(function (x) { return x ? { x: x, d: r.release_date || r.first_air_date || '' } : null; }).catch(function () { return null; }); }; }), 4)
+      return pool(all.map(function (r) { return function () { return idleP().then(function () { return tmToCinemana(r, kind === 2 ? 'tv' : 'movie'); }).then(function (x) { return x ? { x: x, d: r.release_date || r.first_air_date || '' } : null; }).catch(function () { return null; }); }; }), 2)
         .then(function (l) { return { l: l.filter(Boolean).map(function (o) { var it = lite(o.x); it._d = o.d; return it; }), end: from + AR_PG > Math.min(tp, AR_MAXPG) }; });
     });
   }
@@ -3705,7 +3723,7 @@
         var cin = ld().then(function (a) { return a.length >= 20 ? a : ld().then(function (b) { return a.concat(b); }); }).then(function (l) {
           // اللي ما نعرف أصله: نسأل TMDB (4 سوا، محفوظ) حتى نشيل المدبلج التركي وغيره
           var amb = tmOn() ? l.filter(function (x) { return !arabCat(x) && !tmMatches()[x.root || x.nb]; }).slice(0, 40) : [];
-          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l.filter(function (x) { return !dubForeign(x); }); });
+          return pool(amb.map(function (x) { return function () { return idleP().then(function () { return tmMatchItem(x); }).catch(function () { return null; }); }; }), 2).then(function () { return l.filter(function (x) { return !dubForeign(x); }); });
         }).catch(function () { return []; });
         var tm = arTmPages(kind, 1).then(function (r) { return r ? r.l : []; }).catch(function () { return []; });
         return Promise.all([tm, cin]).then(function (r) {
@@ -3735,12 +3753,51 @@
       };
       return function (p) { if (!p) { reset(); return Promise.resolve(first); } return step(); };
     };
+    var d3 = document.createElement('div'); box.appendChild(d3); setTimeout(function () { if (current === me) shortRow(d3, me); }, 2000);
     [[1, d1, '🎬 أحدث الأفلام العربية'], [2, d2, '📺 أحدث المسلسلات العربية']].forEach(function (r) {
       mk(r[0]).then(function (l) {
         if (current !== me || l.length < 4) return;
         remember(l);
         whenIdle(function () { if (current !== me) return; r[1].innerHTML = rowHTML(r[2], l.slice(0, 20), more(r[0], l)); bindCards(r[1]); });
       });
+    });
+  }
+  // ⏱️ مسلسلات قصيرة: TMDB نوع «Miniseries» (with_type=2)، الأحدث عرضاً أولاً، الموجود منها بسينمانا.
+  // الشريط: أول 3 صفحات (يتحدث كل 6 ساعات بالخلفية)، و«عرض المزيد» يكمّل لحد 25 صفحة (500 مسلسل بـ TMDB)
+  var SH_PG = 3, SH_MAXPG = 25;
+  function shortPages(from) {
+    if (!tmOn() || from > SH_MAXPG) return Promise.resolve(null);
+    var today = new Date().toISOString().slice(0, 10), pgs = [];
+    for (var p = from; p < from + SH_PG && p <= SH_MAXPG; p++) pgs.push(p);
+    return Promise.all(pgs.map(function (pg) {
+      return tmdb('discover/tv', { with_type: 2, sort_by: 'first_air_date.desc', 'first_air_date.lte': today, 'vote_count.gte': 15, page: pg }, 6 * 3600e3)
+        .then(function (d) { return { r: d.results || [], tp: d.total_pages || 1 }; }).catch(function () { return { r: [], tp: 0 }; });
+    })).then(function (rs) {
+      var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
+      if (!all.length) return null;
+      return tmRow(all, 'tv', all.length, true).then(function (l) { return { l: kidsFilter(l.map(lite)), end: from + SH_PG > Math.min(tp, SH_MAXPG) }; });
+    });
+  }
+  function shortRow(box, me) {
+    if (!box || !tmOn()) return;
+    var d = document.createElement('div'); box.appendChild(d);
+    persisted('shortS', function () { return shortPages(1).then(function (r) { return r ? r.l : []; }); }, 6 * 3600e3).catch(function () { return []; }).then(function (l) {
+      if (current !== me || l.length < 4) return;
+      remember(l);
+      var seen, next, done;
+      var more = function (p) {
+        if (!p) { seen = {}; next = 1 + SH_PG; done = false; l.forEach(function (x) { seen[x.nb] = 1; }); return Promise.resolve(l); }
+        return (function step() {
+          if (done) return Promise.resolve([]);
+          var from = next; next += SH_PG;
+          return shortPages(from).then(function (r) {
+            if (!r || r.end) done = true;
+            var out = r ? r.l.filter(function (x) { if (seen[x.nb]) return false; seen[x.nb] = 1; return true; }) : [];
+            return out.length || done ? out : step();
+          });
+        })();
+      };
+      whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML('⏱️ مسلسلات قصيرة (حلقات قليلة)', l.slice(0, 20), more); bindCards(d); });
     });
   }
   function extraHomeRows(box, me) {
