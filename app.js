@@ -653,7 +653,6 @@
       html += '<div id="becRows"></div><div id="xRows"></div>';
       if (loggedIn()) html += '<div id="accRows"></div>';
       if (newly.length) html += rowHTML('الإصدارات الجديدة', newly, LOAD.newly);
-      html += '<div id="arRows"></div>';
       if (tmOn()) html += studiosRow();   // شريط ثابت: ما يجيب شي لحد ما تختار مجموعة
       if (topm.length) html += rowHTML('🔥 الأفلام الأعلى تقييماً هذا الموسم', topm, LOAD.top('movies'));
       if (tops.length) html += rowHTML('🔥 المسلسلات الأعلى تقييماً هذا الموسم', tops, LOAD.top('series'));
@@ -664,7 +663,6 @@
       bindCards(); bindStudioTiles(view); lazyRows(view); hudPageAt = performance.now();
       if (window.__homeReady) window.__homeReady();
       becauseRows($('#becRows'), me);
-      arabicRows($('#arRows'), me);
       extraHomeRows($('#xRows'), me);
       if (loggedIn()) {
         Promise.all([accContinue().catch(function () { return []; }), accList(KIND.watchlist).catch(function () { return []; }), accList(KIND.favorites).catch(function () { return []; })]).then(function (a) {
@@ -3644,44 +3642,6 @@
       });
     });
   }
-  // 🇮🇶 أحدث الأفلام والمسلسلات العربية (صوت عربي، لغة سينمانا 9): الأحدث سنة ثم الأحدث إضافة.
-  // تنحفظ ساعة وتتحدث بالخلفية كل ما تفتح الرئيسية (persisted)، و«عرض المزيد» يكمّل من سينمانا
-  function arabicLatest(kind, f) {
-    var y = Math.max(new Date().getFullYear(), 2026);
-    return langLoader(kind, '9', '', f || { year: (y - 1) + ',' + (y + 1), star: '', sort: 'added' });
-  }
-  function arabicRows(box, me) {
-    if (!box || isKids()) return;
-    var mk = function (kind) {
-      return persisted(kind === 2 ? 'ars' : 'arm', function () {
-        var ld = arabicLatest(kind);
-        return ld().then(function (a) { return a.length >= 20 ? a : ld().then(function (b) { return a.concat(b); }); }).then(function (l) {
-          // اللي ما نعرف أصله: نسأل TMDB (4 سوا، محفوظ) حتى نشيل المدبلج التركي وغيره
-          var amb = tmOn() ? l.filter(function (x) { return !arabCat(x) && !tmMatches()[x.root || x.nb]; }).slice(0, 40) : [];
-          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l; });
-        }).then(function (l) {
-          l = l.filter(function (x) { return !dubForeign(x); });   // بلا المدبلج (كرتون وتركي…)
-          l.sort(function (a, b) { return (+b.year || 0) - (+a.year || 0); });   // ثابت: نفس السنة تبقى بترتيب الإضافة
-          return l.slice(0, 40).map(slim);
-        });
-      }, 3600e3).catch(function () { return []; });
-    };
-    var d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d1); box.appendChild(d2);
-    var more = function (kind, first) {
-      var ld = null, seen = {};
-      return function (p) {
-        if (!p) { ld = arabicLatest(kind, { year: '', star: '', sort: 'added' }); seen = {}; first.forEach(function (x) { seen[x.nb] = 1; }); return Promise.resolve(first); }
-        return ld().then(function (l) { return l.filter(function (x) { if (seen[x.nb] || dubForeign(x)) return false; seen[x.nb] = 1; return true; }); });
-      };
-    };
-    [[1, d1, '🎬 أحدث الأفلام العربية'], [2, d2, '📺 أحدث المسلسلات العربية']].forEach(function (r) {
-      mk(r[0]).then(function (l) {
-        if (current !== me || l.length < 4) return;
-        remember(l);
-        whenIdle(function () { if (current !== me) return; r[1].innerHTML = rowHTML(r[2], l.slice(0, 20), more(r[0], l)); bindCards(r[1]); });
-      });
-    });
-  }
   function extraHomeRows(box, me) {
     if (!box || isKids() || !tmOn()) return;
     var R = ramadanNow();
@@ -3813,26 +3773,144 @@
     var st = store('searchState') || {}; st.q = q; store('searchState', st);
     openTab('search');
   }
+  /* ---- 📱 ريموت الآيفون: الموبايل يصوّر QR ويصير ريموت (صفحة من خدمة التلفزيون على شبكة البيت) ---- */
+  // الموبايل يبعث أوامر (POST /cmd) توصل هنا بالاشتراك، والتطبيق يبعث حالته (remoteState) بس إذا اكو موبايل فاتح الصفحة
+  var RM = { phones: 0, last: '', iv: 0, at: 0 };
+  function rmTok() {
+    var t = store('rmTok');
+    if (!t) { t = Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8); store('rmTok', t); }
+    return t;
+  }
+  function rmStart(cb) {
+    return luna('luna://com.home.cinemanatv.service/remoteStart', { token: rmTok() }, function (r) {
+      if (r && r.returnValue !== false && r.ip && !remoteBr) remoteBr = lunaSub('luna://com.home.cinemanatv.service/remoteEvents', { subscribe: true }, onRemoteEvt);
+      if (cb) cb(r);
+    });
+  }
+  function rmUrl(r) { return 'http://' + r.ip + ':' + r.port + '/?t=' + r.token; }
+  function onRemoteEvt(ev) {
+    if (!ev) return;
+    if (ev.phones != null) {
+      var was = RM.phones; RM.phones = +ev.phones || 0;
+      clearInterval(RM.iv); RM.iv = 0;
+      if (RM.phones) { RM.last = ''; rmPush(); RM.iv = setInterval(rmPush, 1000); }
+      if (RM.phones && !was) { toast('📱 الموبايل اتصل كريموت', 2500); var ok = $('#rmLive'); if (ok) ok.textContent = '✓ الموبايل متصل. تگدر تسكّر هالنافذة'; }
+    }
+    if (ev.cmd) { try { rmCmd(ev.cmd); } catch (e) { /* */ } }
+    else if (ev.text) onRemoteText(ev);
+  }
+  function rmSend(obj, keep) {
+    luna('luna://com.home.cinemanatv.service/remoteState', { s: JSON.stringify(obj), keep: !!keep }, null);
+  }
+  function rmState() {
+    var s = { k: 'st', kids: isKids() ? 1 : 0, v: VERSION }, v = P.v;
+    if (!P.el.hidden && P.item) {
+      var sh = P.show, it = P.item;
+      s.p = 1;
+      s.title = sh ? sh.title : it.title;
+      s.sub2 = sh ? (it.title && it.title !== sh.title ? it.title : '') : (it.year || '');
+      s.img = host((sh || it).thumb || (sh || it).img || '');
+      s.t = Math.floor(v.currentTime || 0); s.d = Math.floor(v.duration || 0); s.pa = v.paused ? 1 : 0;
+      s.cuts = (P.cuts || []).length; s.cut = cutOn() ? 1 : 0;
+      s.subs = (P.subs || []).map(function (x) { return String(x.label || ''); }); s.sub = (P.subs || []).indexOf(P.sub);
+      s.nx = $('#btnNext').hidden ? 0 : 1; s.pv = $('#btnPrev').hidden ? 0 : 1; s.sk = $('#skipIntro').hidden && $('#btnSkip').hidden ? 0 : 1;
+    } else {
+      s.p = 0;
+      var a = document.activeElement;
+      s.inp = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? 1 : 0;
+      var nav = $('.nav.on span'); s.page = nav ? nav.textContent : '';
+    }
+    return s;
+  }
+  function rmPush(force) {
+    if (!RM.phones) return;
+    var s = JSON.stringify(rmState());
+    if (s === RM.last && !force) return;
+    RM.last = s;
+    luna('luna://com.home.cinemanatv.service/remoteState', { s: s, keep: true }, null);
+  }
+  function rmSoon() { setTimeout(function () { rmPush(); }, 200); }
+  function rmKey(k) { onKey({ keyCode: k, repeat: false, preventDefault: function () {}, stopPropagation: function () {} }); }
+  function rmList(tag, l) {
+    rmSend({ k: 'res', tag: tag, items: kidsFilter(l).slice(0, 40).map(function (it) {
+      return { nb: it.nb, t: it.title, y: it.year || '', i: host(it.thumb || it.img || ''), se: it.series ? 1 : 0 };
+    }) });
+  }
+  function rmCmd(c) {
+    var inP = !P.el.hidden, K = { up: KEY.UP, down: KEY.DOWN, left: KEY.LEFT, right: KEY.RIGHT, ok: KEY.ENTER, back: KEY.BACK };
+    armSaver();
+    if (c.c === 'key' && K[c.k]) rmKey(K[c.k]);
+    else if (c.c === 'pp') { if (inP) togglePlay(); else rmKey(KEY.ENTER); }
+    else if (c.c === 'seek' && inP && P.v.duration) { var t = Math.max(0, Math.min(P.v.duration - 1, +c.t || 0)); P.seekTo = t; P.seekAt = Date.now(); P.v.currentTime = t; showOSD(); showTip(t, true); }
+    else if (c.c === 'skip' && inP) seek(+c.d || 0);
+    else if (c.c === 'cut' && inP) cutToggle();
+    else if (c.c === 'intro' && inP) skipIntro();
+    else if (c.c === 'next' && inP && !$('#btnNext').hidden) playNext();
+    else if (c.c === 'prev' && inP && !$('#btnPrev').hidden) playPrev();
+    else if (c.c === 'sub' && inP) {
+      var i = +c.i, s = i >= 0 ? P.subs[i] || null : null;
+      setSub(s); P.userSub = true;
+      if (P.item) osuOn(P.item.nb, s && s.url);
+      if (P.item && (speaksArabic(P.item) || (P.show && speaksArabic(P.show)))) store('subOn:' + (P.item.root || P.item.nb), !!s || null);
+      else store('subOff', !s);
+      toast(s ? '💬 الترجمة: ' + s.label : 'بدون ترجمة', 1800);
+    }
+    else if (c.c === 'stop' && inP) closePlayer();
+    else if (c.c === 'home') { if (inP) closePlayer(); $('#pick').hidden = true; openTab('home'); }
+    else if (c.c === 'text') {
+      var a = document.activeElement, val = String(c.v || '').slice(0, 200);
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+        a.value = val;
+        var ev; try { ev = new Event('input', { bubbles: true }); } catch (e) { ev = document.createEvent('Event'); ev.initEvent('input', true, true); }
+        a.dispatchEvent(ev);
+      } else if (c.go && val) onRemoteText({ text: val, action: 'search' });
+    }
+    else if (c.c === 'search' && c.q) { if (inP) closePlayer(); onRemoteText({ text: String(c.q).slice(0, 200), action: 'search' }); }
+    else if (c.c === 'find' && c.q) runSearch({ q: String(c.q).slice(0, 200), type: '' }).then(function (l) { rmList('find', l); }, function () { rmList('find', []); });
+    else if (c.c === 'cw') rmList('cw', cwList().slice(0, 40).map(cwItem));
+    else if (c.c === 'mylist') rmList('mylist', myList().slice(0, 40));
+    else if (c.c === 'open' && c.nb) {
+      if (inP) closePlayer();
+      $('#pick').hidden = true;
+      openDetails(String(c.nb), !!c.se);
+      if (c.play) {
+        var n = 0, tk = setInterval(function () {
+          var b = $('#play', view);
+          if (b) { clearInterval(tk); b.click(); } else if (++n > 40) clearInterval(tk);
+        }, 250);
+      }
+    }
+    rmSoon();
+  }
+  // نافذة الـ QR بالتلفزيون (من الإعدادات أو زر 📱 بالبحث)
   function phoneTyping(cb) {
     remoteCb = cb || null;
-    var box = $('#pick'), back0 = document.activeElement;
-    box.innerHTML = '<div class="pick-in phone"><h3>📱 اكتب من موبايلك</h3><div class="msg">⏳ جاي أجهّز…</div></div>';
+    var box = $('#pick'), back0 = document.activeElement, H = '<h3>📱 ريموت الموبايل</h3>';
+    var shut = function (msg) { box.innerHTML = '<div class="pick-in phone">' + H + '<p class="hint">' + msg + '</p><button class="f btn alt" id="phX">رجوع</button></div>'; $('#phX').onclick = box._close; focus($('#phX')); };
+    box.innerHTML = '<div class="pick-in phone">' + H + '<div class="msg">⏳ جاي أجهّز…</div></div>';
     box.hidden = false;
     box._close = function () { box.hidden = true; if (back0) focus(back0); };
-    var ok = luna('luna://com.home.cinemanatv.service/remoteStart', {}, function (r) {
-      if (!r || r.returnValue === false || !r.ip) {
-        box.innerHTML = '<div class="pick-in phone"><h3>📱 اكتب من موبايلك</h3><p class="hint">ما زبطت 😕 ' + esc((r && r.errorText) || 'التلفزيون ما سمح يفتح صفحة على شبكة البيت') + '</p><button class="f btn alt" id="phX">رجوع</button></div>';
-        $('#phX').onclick = box._close; focus($('#phX')); return;
-      }
-      var url = 'http://' + r.ip + ':' + r.port + '/?t=' + r.token;
-      box.innerHTML = '<div class="pick-in phone"><h3>📱 اكتب من موبايلك</h3><div class="qr">' + qrSvg(url) + '</div>' +
-        '<p class="hint">صوّر الرمز بكاميرا الموبايل (لازم يكون على نفس الواي فاي)، أو اكتب العنوان:</p><div class="qurl" dir="ltr">' + esc(url) + '</div>' +
-        '<p class="hint">اللي تكتبه يطلع بالبحث هنا فوراً. الصفحة تنطفي وحدها بعد 10 دقايق بدون استخدام.</p><button class="f btn alt" id="phX">إغلاق</button></div>';
-      $('#phX').onclick = box._close; focus($('#phX'));
-      if (!remoteBr) remoteBr = lunaSub('luna://com.home.cinemanatv.service/remoteEvents', { subscribe: true }, onRemoteText);
+    var ok = rmStart(function (r) {
+      if (!r || r.returnValue === false || !r.ip) { shut('ما زبطت 😕 ' + esc((r && r.errorText) || 'التلفزيون ما سمح يفتح صفحة على شبكة البيت')); return; }
+      store('rmOn', true);
+      var url = rmUrl(r);
+      box.innerHTML = '<div class="pick-in phone">' + H + '<div class="qr">' + qrSvg(url) + '</div>' +
+        '<p class="hint">صوّر الرمز بكاميرا الآيفون (لازم يكون على نفس الواي فاي). تطلع صفحة ريموت: أسهم، تشغيل وإيقاف، تقديم، كيبورد للبحث، المقص والترجمة، وتختار فلم يشتغل هنا.</p>' +
+        '<div class="qurl" dir="ltr">' + esc(url) + '</div>' +
+        '<p class="hint" id="rmLive">' + (RM.phones ? '✓ الموبايل متصل' : 'نصيحة: من Safari اضغط «مشاركة ← إضافة للشاشة الرئيسية» حتى يبقى عندك كأيقونة.') + '</p>' +
+        '<div class="chips"><button class="f btn alt" id="phX">إغلاق</button><button class="f btn alt" id="phN">🔄 رمز جديد (يفصل الموبايلات القديمة)</button></div></div>';
+      $('#phX').onclick = box._close;
+      $('#phN').onclick = function () { store('rmTok', null); phoneTyping(cb); };
+      focus($('#phX'));
     });
-    if (!ok) { box.innerHTML = '<div class="pick-in phone"><h3>📱 اكتب من موبايلك</h3><p class="hint">هذا الخيار يشتغل بس على التلفزيون</p><button class="f btn alt" id="phX">رجوع</button></div>'; $('#phX').onclick = box._close; focus($('#phX')); }
+    if (!ok) shut('هذا الخيار يشتغل بس على التلفزيون');
   }
+  // إذا الموبايل انربط قبل: السيرفر الصغير يشتغل وحده ويا التطبيق، حتى الآيفون يتصل بلا QR
+  if (TVX && window.PalmServiceBridge) setTimeout(function () {
+    if (!store('rmOn')) return;
+    rmStart();
+    setInterval(function () { if (store('rmOn')) rmStart(); }, 4 * 60000);
+  }, 6000);
 
   /* ================= 🖼️ شاشة التوقف السينمائية ================= */
   var saverT = 0, saverOn = false, saverI = 0, saverTick = 0, saverItems = [];
@@ -4108,6 +4186,7 @@
       '<h2>مدة ظهور شريط التحكم</h2><div class="chips">' + [3, 5, 8, 15].map(function (x) { return opt('os', x, x + ' ثواني', osdSecs() === x); }).join('') + '</div>' +
       '<h2>مؤشر الريموت يظهر شريط التحكم</h2><div class="chips">' + opt('po', 'always', 'أي حركة', (store('ptrOsd') || 'bottom') === 'always') +
       opt('po', 'bottom', 'بس إذا نزلته لأسفل الشاشة', (store('ptrOsd') || 'bottom') === 'bottom') + opt('po', 'never', 'أبداً', store('ptrOsd') === 'never') + '</div>' +
+      (TVX ? '<h2>📱 ريموت الآيفون</h2><p class="hint">صوّر QR بالآيفون ويصير ريموت للتطبيق: أسهم، تشغيل، تقديم، كيبورد عربي، المقص والترجمة، وتختار فلم من الموبايل يشتغل هنا. ' + (store('rmOn') ? 'الريموت مفعّل ويشتغل وحده ويا التطبيق.' : '') + '</p><div class="chips">' + opt('rmt', 'qr', '📱 اعرض الـ QR', false) + (store('rmOn') ? opt('rmt', 'off', 'إطفاء الريموت', false) : '') + '</div>' : '') +
       '<h2>سجل المشاهدة</h2><div class="chips">' + opt('c', 'clear', 'مسح سجل المشاهدة', false) + '</div>' +
       '<h2>وضع المطوّر (حتى ما ينمسح التطبيق)</h2><p class="hint">وضع المطوّر يبقى حوالي 41 يوم. اضغط «جدّد الآن» مرة بالشهر ويرجع العداد لـ 999 ساعة. ' +
       (devAge() !== null ? 'آخر تجديد: قبل ' + devAge() + ' يوم.' : '') + '</p><div class="chips">' + opt('dv', 'renew', '🔄 جدّد الآن', false) + '</div>' +
@@ -4147,6 +4226,7 @@
         else if (g === 'os') store('osdSecs', +v);
         else if (g === 'po') store('ptrOsd', v);
         else if (g === 'dv') { devRenew(); return; }
+        else if (g === 'rmt') { if (v === 'qr') { phoneTyping(); return; } store('rmOn', false); luna('luna://com.home.cinemanatv.service/remoteStop', {}, null); toast('الريموت انطفى', 2000); }
         else if (g === 'sp') store('noSplash', v === 'off');
         else if (g === 'pv') store('noPreview', v === 'off');
         else if (g === 'pvs') store('previewSound', !store('previewSound'));
@@ -5123,7 +5203,7 @@
   });
 
   /* ================= keys ================= */
-  document.addEventListener('keydown', function (e) {
+  function onKey(e) {
     keyAt = Date.now();
     var k = e.keyCode, inPlayer = !P.el.hidden, act = document.activeElement;
     var isBack = k === KEY.BACK || k === KEY.ESC || (k === KEY.BKSP && (!act || act.tagName !== 'INPUT') && !(view._typing && $('.kb', view)));
@@ -5194,7 +5274,8 @@
     var dir = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[k];
     if (dir) { e.preventDefault(); move(dir); return; }
     if (k === KEY.ENTER && act && act.tagName === 'BUTTON') { e.preventDefault(); act.click(); }
-  });
+  }
+  document.addEventListener('keydown', onKey);
 
   // عجلة الماجك ريموت: تمرير القوائم
   document.addEventListener('wheel', function (e) {
