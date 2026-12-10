@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.7';
+  var VERSION = '2.7.8';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3979,7 +3979,7 @@
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
-      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + '</div><pre id="diag"></pre>' +
+      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + opt('x', 'cut', '✂️ فحص المقص', false) + '</div><pre id="diag"></pre>' +
       '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
@@ -4007,7 +4007,7 @@
         else if (g === 'ssn') store('seasonMode', v);
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
-        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
+        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
         else if (g === 'c') {
           var pre = 'P' + curProfile() + '|';
           Object.keys(localStorage).forEach(function (k) {
@@ -4023,6 +4023,27 @@
       };
     });
     focus($('.settings .chip.on') || $('.settings .chip'));
+  }
+  // ✂️ فحص المقص: شنو ترجع سينمانا لآخر فيديو اشتغل (أوقات التخطي، حقول allVideoInfo، وأسماء طلبات محتملة)
+  function cutDiag() {
+    var out = $('#diag'), it = store('cutProbe');
+    if (!it) { out.textContent = 'شغّل الفلم (أو الحلقة) اللي بيه مقص بسينمانا كم ثانية، وارجع هنا اضغط الفحص.'; return; }
+    out.textContent = '✂️ ' + it.t + ' (' + it.nb + ')\n';
+    var get = function (p) { return xhr(host(API_PATH) + p).then(function (r) { return typeof r === 'string' ? r : JSON.stringify(r); }); };
+    var line = function (s) { out.textContent += s + '\n'; };
+    var seq = get('skippingDurations/id/' + it.nb).then(function (t) { line('skippingDurations: ' + t.slice(0, 400)); }, function (e) { line('skippingDurations: ERR ' + e.message); })
+      .then(function () { return get('allVideoInfo/id/' + it.nb); }).then(function (t) {
+        var o = {}; try { o = JSON.parse(t); } catch (e) { /* */ } if (Array.isArray(o)) o = o[0] || {};
+        var ks = Object.keys(o);
+        line('allVideoInfo: ' + ks.length + ' حقل');
+        line('الحقول: ' + ks.join(' ').slice(0, 1500));
+        ks.filter(function (k) { return /skip|cut|scen|famil|censor|parent|kid|age|rate|mpaa|clean|safe|scissor|block/i.test(k); })
+          .forEach(function (k) { line('  ' + k + ' = ' + JSON.stringify(o[k]).slice(0, 200)); });
+      }, function (e) { line('allVideoInfo: ERR ' + e.message); });
+    ['cutScenes', 'skipScenes', 'censoredScenes', 'familyMode', 'familySkip', 'videoCuts', 'scenes', 'censorship', 'parentalControl', 'skippingScenes'].forEach(function (n) {
+      seq = seq.then(function () { return get(n + '/id/' + it.nb).then(function (t) { line(n + ': OK ' + t.slice(0, 200).replace(/\s+/g, ' ')); }, function (e) { line(n + ': ✗ ' + String(e.message).slice(0, 40)); }); });
+    });
+    seq.then(function () { line('خلص. صوّر الشاشة ودزها.'); focus($('[data-v="cut"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
   }
   function runDiag() {
     var out = $('#diag'); out.textContent = 'جاري الفحص…\n';
@@ -4411,7 +4432,7 @@
     var subsP = api('translationFiles/id/' + item.nb, 10 * 60e3).then(collectSubs).catch(function () {
       return api('allVideoInfo/id/' + item.nb).then(function (d) { return collectSubs(Array.isArray(d) ? d[0] : d); }).catch(function () { return []; });
     });
-    P.skip = [];
+    P.skip = []; store('cutProbe', { nb: item.nb, t: item.title || '' });
     api('skippingDurations/id/' + item.nb, 10 * 60e3).then(function (d) {
       var st = (d && d.start) || [], en = (d && d.end) || [];
       for (var i = 0; i < st.length; i++) if (+en[i] > +st[i]) P.skip.push({ a: +st[i], b: +en[i] });
