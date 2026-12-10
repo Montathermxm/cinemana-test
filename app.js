@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.8';
+  var VERSION = '2.8.9';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3644,35 +3644,70 @@
       });
     });
   }
-  // 🇮🇶 أحدث الأفلام والمسلسلات العربية (صوت عربي، لغة سينمانا 9): الأحدث سنة ثم الأحدث إضافة.
-  // تنحفظ ساعة وتتحدث بالخلفية كل ما تفتح الرئيسية (persisted)، و«عرض المزيد» يكمّل من سينمانا
+  // 🇮🇶 أحدث الأفلام والمسلسلات العربية: الأحدث بتاريخ الإصدار (مو الإضافة).
+  // مصدرين: (1) TMDB عربي بتاريخ الإصدار (الأحدث أولاً) → الموجود منه بسينمانا؛ (2) سينمانا صوت عربي (لغة 9) لهالسنتين.
+  // كل عمل إله مفتاح ترتيب: تاريخ TMDB إذا نعرفه، وإلا السنة. تنحفظ ساعة وتتحدث بالخلفية كل ما تفتح الرئيسية.
   function arabicLatest(kind, f) {
     var y = Math.max(new Date().getFullYear(), 2026);
     return langLoader(kind, '9', '', f || { year: (y - 1) + ',' + (y + 1), star: '', sort: 'added' });
   }
+  var AR_PG = 3, AR_MAXPG = 12;
+  function arTmQ(kind) {
+    var y = Math.max(new Date().getFullYear(), 2026), today = new Date().toISOString().slice(0, 10);
+    return kind === 2 ? { with_original_language: 'ar', sort_by: 'first_air_date.desc', 'first_air_date.gte': (y - 2) + '-01-01', 'first_air_date.lte': today }
+      : { with_original_language: 'ar', sort_by: 'primary_release_date.desc', 'primary_release_date.gte': (y - 2) + '-01-01', 'primary_release_date.lte': today, 'with_runtime.gte': 60 };
+  }
+  // صفحات TMDB from.. → أعمال سينمانا ويا تاريخها (_d). null = خلصت
+  function arTmPages(kind, from) {
+    if (!tmOn() || from > AR_MAXPG) return Promise.resolve(null);
+    var pgs = []; for (var p = from; p < from + AR_PG && p <= AR_MAXPG; p++) pgs.push(p);
+    return Promise.all(pgs.map(function (pg) {
+      return tmdb(kind === 2 ? 'discover/tv' : 'discover/movie', Object.assign({ page: pg }, arTmQ(kind)), 6 * 3600e3).then(function (d) { return { r: d.results || [], tp: d.total_pages || 1 }; }).catch(function () { return { r: [], tp: 0 }; });
+    })).then(function (rs) {
+      var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
+      if (!all.length) return null;
+      return pool(all.map(function (r) { return function () { return tmToCinemana(r, kind === 2 ? 'tv' : 'movie').then(function (x) { return x ? { x: x, d: r.release_date || r.first_air_date || '' } : null; }).catch(function () { return null; }); }; }), 4)
+        .then(function (l) { return { l: l.filter(Boolean).map(function (o) { var it = lite(o.x); it._d = o.d; return it; }), end: from + AR_PG > Math.min(tp, AR_MAXPG) }; });
+    });
+  }
+  function arKey(x) { return x._d || (x.year ? x.year + '-00-00' : '0000'); }
   function arabicRows(box, me) {
     if (!box || isKids()) return;
     var mk = function (kind) {
-      return persisted(kind === 2 ? 'ars' : 'arm', function () {
+      return persisted(kind === 2 ? 'ars2' : 'arm2', function () {
         var ld = arabicLatest(kind);
-        return ld().then(function (a) { return a.length >= 20 ? a : ld().then(function (b) { return a.concat(b); }); }).then(function (l) {
+        var cin = ld().then(function (a) { return a.length >= 20 ? a : ld().then(function (b) { return a.concat(b); }); }).then(function (l) {
           // اللي ما نعرف أصله: نسأل TMDB (4 سوا، محفوظ) حتى نشيل المدبلج التركي وغيره
           var amb = tmOn() ? l.filter(function (x) { return !arabCat(x) && !tmMatches()[x.root || x.nb]; }).slice(0, 40) : [];
-          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l; });
-        }).then(function (l) {
-          l = l.filter(function (x) { return !dubForeign(x); });   // بلا المدبلج (كرتون وتركي…)
-          l.sort(function (a, b) { return (+b.year || 0) - (+a.year || 0); });   // ثابت: نفس السنة تبقى بترتيب الإضافة
-          return l.slice(0, 40).map(slim);
+          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l.filter(function (x) { return !dubForeign(x); }); });
+        }).catch(function () { return []; });
+        var tm = arTmPages(kind, 1).then(function (r) { return r ? r.l : []; }).catch(function () { return []; });
+        return Promise.all([tm, cin]).then(function (r) {
+          var seen = {}, out = [];
+          r[0].concat(r[1]).forEach(function (x) { var k = x.root || x.nb; if (seen[k]) return; seen[k] = 1; out.push(x); });
+          out.sort(function (a, b) { var ka = arKey(a), kb = arKey(b); return ka < kb ? 1 : ka > kb ? -1 : 0; });
+          return out.slice(0, 40).map(function (x) { var o = slim(x); if (x._d) o._d = x._d; return o; });
         });
       }, 3600e3).catch(function () { return []; });
     };
     var d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d1); box.appendChild(d2);
+    // «عرض المزيد»: نكمّل صفحات TMDB (الأحدث إصداراً)، وبعدها سينمانا صوت عربي بلا شرط سنة
     var more = function (kind, first) {
-      var ld = null, seen = {};
-      return function (p) {
-        if (!p) { ld = arabicLatest(kind, { year: '', star: '', sort: 'added' }); seen = {}; first.forEach(function (x) { seen[x.nb] = 1; }); return Promise.resolve(first); }
-        return ld().then(function (l) { return l.filter(function (x) { if (seen[x.nb] || dubForeign(x)) return false; seen[x.nb] = 1; return true; }); });
+      var seen, next, tmDone, ld;
+      var reset = function () { seen = {}; next = 1 + AR_PG; tmDone = !tmOn(); ld = arabicLatest(kind, { year: '', star: '', sort: 'year_desc' }); first.forEach(function (x) { seen[x.root || x.nb] = 1; }); };
+      var fresh = function (l) { return l.filter(function (x) { var k = x.root || x.nb; if (seen[k] || dubForeign(x)) return false; seen[k] = 1; return true; }); };
+      var step = function () {
+        if (!tmDone) {
+          var from = next; next += AR_PG;
+          return arTmPages(kind, from).then(function (r) {
+            if (!r || r.end) tmDone = true;
+            var l = r ? fresh(r.l) : [];
+            return l.length ? l : step();
+          });
+        }
+        return ld().then(function (l) { l = fresh(l || []); l.sort(function (a, b) { return (+b.year || 0) - (+a.year || 0); }); return l; });
       };
+      return function (p) { if (!p) { reset(); return Promise.resolve(first); } return step(); };
     };
     [[1, d1, '🎬 أحدث الأفلام العربية'], [2, d2, '📺 أحدث المسلسلات العربية']].forEach(function (r) {
       mk(r[0]).then(function (l) {
@@ -4251,7 +4286,7 @@
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
-      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + opt('x', 'cut', '✂️ فحص المقص', false) + '</div><pre id="diag"></pre>' +
+      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + opt('x', 'cut', '✂️ فحص المقص', false) + opt('x', 'hid', '🔎 فحص الأفلام المخفية', false) + '</div><pre id="diag"></pre>' +
       '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
@@ -4280,7 +4315,7 @@
         else if (g === 'ssn') store('seasonMode', v);
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
-        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
+        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hid') hiddenDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
         else if (g === 'c') {
           var pre = 'P' + curProfile() + '|';
           Object.keys(localStorage).forEach(function (k) {
@@ -4318,6 +4353,25 @@
     });
     seq = seq.then(function () { if (CUTLOG.length) { line('سجل المقص (آخر تشغيل):'); line(CUTLOG.slice(-30).join(' | ')); } });
     seq.then(function () { line('خلص. صوّر الشاشة ودزها.'); focus($('[data-v="cut"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
+  }
+  // 🔎 فحص الأفلام المخفية: نفس البحث بمستويات سينمانا (level 0/1/2) لأفلام المستخدم گال ما تطلع
+  function hiddenDiag() {
+    var out = $('#diag'), line = function (x) { out.textContent += x + '\n'; };
+    out.textContent = '🔎 فحص الأفلام المخفية\n';
+    var seq = Promise.resolve();
+    ['الست', 'الجواهرجي', 'فيها ايه يعني'].forEach(function (t) {
+      [0, 1, 2].forEach(function (lv) {
+        ['movies', 'series'].forEach(function (ty) {
+          seq = seq.then(function () {
+            return xhr(host(API_PATH) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: t, staffTitle: '', year: '1900,2100', page: 0, type: ty })).then(function (r) {
+              var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
+              line(t + ' | level ' + lv + ' | ' + ty + ': ' + l.length + (l.length ? ' — ' + l.slice(0, 3).map(function (o) { return (o.ar_title || o.en_title) + ' ' + (o.year || '') + ' #' + o.nb + (o.language_id ? ' lang' + o.language_id : '') + (o.filmRating ? ' r' + o.filmRating : ''); }).join(' ، ') : ''));
+            }, function (e) { line(t + ' | level ' + lv + ' | ' + ty + ': ✗ ' + e.message); });
+          });
+        });
+      });
+    });
+    seq.then(function () { line('خلص. صوّر الشاشة ودزها.'); focus($('[data-v="hid"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
   }
   function runDiag() {
     var out = $('#diag'); out.textContent = 'جاري الفحص…\n';
