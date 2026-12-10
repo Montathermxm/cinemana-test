@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.9';
+  var VERSION = '2.9.0';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -424,14 +424,40 @@
   // الصفحات المحفوظة (شبكة كاملة بصورها) تاخذ ذاكرة: نخلي آخر 3 بس كما هي، والأقدم ترجع تنرسم إذا رجعتلها
   function trimStack() {
     var n = 0;
-    for (var i = stack.length - 1; i >= 0; i--) if (typeof stack[i] !== 'function' && ++n > 3) stack[i] = stack[i].render;
+    for (var i = stack.length - 1; i >= 0; i--) if (typeof stack[i] !== 'function' && !stack[i].pos && ++n > 3) stack[i] = stack[i].render;
     dropCardQ();   // كروت الصفحة اللي طلعنا منها: ترجع تنحسب إذا رجعنا إلها
   }
-  function go(render) { stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = ''; if (current) stack.push(snapView() || current); trimStack(); current = render; lastContentFocus = null; view._typing = null; render(); }
+  // الرئيسية ما تنحفظ كما هي (ثقيلة)، فنحفظ وين چنت: اسم الصف + الكارت، وبالرجوع ترتسم وننزل لنفس المكان
+  function viewPos() {
+    var a = document.activeElement; if (!view.contains(a)) a = lastContentFocus && view.contains(lastContentFocus) ? lastContentFocus : null;
+    if (!a) return null;
+    var row = a.closest && a.closest('.row'), h = row && $('h2', row);
+    return { title: h ? h.textContent : '', nb: a.getAttribute && a.getAttribute('data-nb'), hero: !!(a.closest && (a.closest('.hero') || a.closest('.strip'))), more: a.classList && a.classList.contains('more-card') ? 'card' : a.classList && a.classList.contains('more-btn') ? 'btn' : '', top: view.scrollTop };
+  }
+  function restorePos(pos, render) {
+    if (!pos || pos.hero) return;
+    var t0 = Date.now(), k0 = keyAt;
+    (function tryIt() {
+      if (current !== render || keyAt !== k0 || Date.now() - t0 > 8000) return;   // ضغطت زر أو طلعت: نوقف
+      var row = null;
+      $$('.row', view).forEach(function (r) { var h = $('h2', r); if (!row && h && h.textContent === pos.title) row = r; });
+      if (!row) { setTimeout(tryIt, 300); return; }
+      try { row.scrollIntoView({ block: 'center' }); } catch (e) { /* */ }
+      lazyNear(false);
+      var c = (pos.nb && $('.card[data-nb="' + pos.nb + '"]', row)) || (pos.more && $(pos.more === 'card' ? '.more-card' : '.more-btn', row)) || $('.card', row) || $('.f', row);
+      if (c) focus(c);
+    })();
+  }
+  function go(render) {
+    stopPreview(); cancelPre(); clearTimeout(heroT); if ($('#heroVid')) $('#heroVid').innerHTML = '';
+    if (current) { var sn = snapView(), pos = sn ? null : viewPos(); stack.push(sn || (pos ? { render: current, pos: pos } : current)); }
+    trimStack(); current = render; lastContentFocus = null; view._typing = null; render();
+  }
   function back() {
     if (!stack.length) return false;
     stopPreview(); cancelPre(); var e = stack.pop(); view._typing = null;
     if (typeof e === 'function') { current = e; current(); return true; }
+    if (e.pos) { current = e.render; if (e.pos.nav) setNav(e.pos.nav); current(); restorePos(e.pos, e.render); return true; }
     current = e.render; view.innerHTML = ''; view.appendChild(e.frag);
     view._typing = e.typing || null; view._micOff = e.micOff;
     view.scrollTop = e.top;
@@ -504,7 +530,7 @@
   };
   function openMore(mid) {
     var m = MORE[mid]; if (!m) return;
-    if (typeof m.more === 'string') { openTab(m.more); return; }
+    if (typeof m.more === 'string') { var on = $('.nav.on'); if (TABS[m.more]) { go(TABS[m.more]); setNav(m.more); if (stack.length && stack[stack.length - 1].pos) stack[stack.length - 1].pos.nav = on && on.getAttribute('data-tab'); } else openTab(m.more); return; }   // من الرئيسية: الرجوع يرجّعك لنفس الصف
     go(function () {
       view.innerHTML = '<div class="page"><div class="page-title">' + esc(m.title) + '</div><div class="grid" id="g"></div></div>';
       gridInto($('#g'), m.more, true);
