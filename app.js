@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.2';
+  var VERSION = '2.8.3';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4559,8 +4559,8 @@
     api('allVideoInfo/id/' + item.nb, 30 * 60e3).then(function (d) {
       if (P.tok !== playTok) return;
       var r = (Array.isArray(d) ? d[0] : d) || {};
-      if (!show) return;   // الأفلام: بلا زر تخطي المقدمة (طلب المستخدم)
       (Array.isArray(r.introSkipping) ? r.introSkipping : []).forEach(function (x) { if (+x.end > +x.start) P.skip.push({ a: +x.start, b: +x.end }); });
+      if (P.skip.length) $('#btnSkip').hidden = false;   // الأفلام هم إذا إلها مقدمة
     }).catch(function () {});
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
