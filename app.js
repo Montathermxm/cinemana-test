@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.9';
+  var VERSION = '2.8.0';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -793,6 +793,23 @@
     if ('arTranslationFilePath' in r || 'enTranslationFilePath' in r || 'translations' in r) return !collectSubs(r).length;
     return false;
   }
+  // صوته عربي؟ (لغة سينمانا 9، أو مكتوب مدبلج)
+  function arabicAudio(it) {
+    var r = (it && it.raw) || {};
+    if (/مدبلج|دبلجة|dubbed/i.test([it.title, it.en, r.other_title, r.ar_title, r.en_title].join(' '))) return true;
+    var lang = String(r.langNb || r.language_id || r.language || '').toLowerCase();
+    if (lang === '9' || lang === 'ar') return true;
+    var vl = r.videoLanguages; return !!(vl && /عرب|arab/i.test(String(vl.ar_title || '') + String(vl.en_title || '')));
+  }
+  // مدبلج = صوت عربي وأصله مو عربي (TMDB أو تصنيف بلد عربي)
+  function dubForeign(it) {
+    if (!arabicAudio(it)) return false;
+    var r = (it && it.raw) || {};
+    if (/مدبلج|دبلجة|dubbed/i.test([it.title, it.en, r.other_title].join(' '))) return true;
+    var tr = tmRec(it); if (tr && tr.ol) return tr.ol !== 'ar';
+    return !(it.cats || []).concat((r.categories || []).map(function (c) { return c.ar_title || ''; }))
+      .some(function (c) { return /عربي|خليجي|مصري|عراقي|سوري|شامي|لبناني|مسرحي|كويتي|سعودي|اردني|أردني/.test(c); });
+  }
   function labelOf(list, v) { for (var i = 0; i < list.length; i++) if (String(list[i][0]) === String(v || '')) return list[i][1]; return list[0][1]; }
   function yearParam(y) { return !y ? '1900,2100' : (y.indexOf(',') > 0 ? y : y + ',' + y); }
   function yearOk(x, y) {
@@ -1108,6 +1125,8 @@
     f = { cat: anime ? [] : catsSel, cmode: f.cmode || 'all', lang: f.lang == null ? defLang : f.lang, year: f.year || '', star: f.star || '', sort: f.sort || 'added' };
     var me = current, type = kind === 2 ? 'series' : 'movies';
     f.dub = dub;
+    // مدبلج (مو الأطفال): نجيب الأعمال بالصوت العربي (لغة 9) ونشيل العربية الأصلية
+    var loadLang = !kmode && f.dub === 'dub' ? '9' : f.lang;
     var active = f.cat.length || f.lang !== defLang || f.year || f.star || f.sort !== 'added' || f.dub;
     view.innerHTML = '<div class="page"><div class="page-head"><div class="page-title">' + esc(title) + '</div><div class="fbar">' +
       (kmode ? '<button class="f chip' + (kmode === 'anim' ? ' on' : '') + '" data-km="anim">🎈 أنيميشن</button><button class="f chip' + (kmode === 'anime' ? ' on' : '') + '" data-km="anime">🗾 أنمي</button>' : '') +
@@ -1161,12 +1180,12 @@
     });
     var starOk = function (x) {
       return yearOk(x, f.year) && (!f.star || !x.stars || +x.stars >= +f.star) &&
-        (!f.dub || (f.dub === 'dub') === isDubbed(x)) && (!isKids() || kidsOk(x));
+        (!f.dub || (kmode ? (f.dub === 'dub') === isDubbed(x) : f.dub === 'dub' ? dubForeign(x) : !arabicAudio(x))) && (!isKids() || kidsOk(x));
     };
     var yearSort = f.sort === 'year_asc' || f.sort === 'year_desc';
     // محمّل لتصنيف واحد (أو بدون تصنيف) — الترتيب الحقيقي يصير بعدين على الكل
     function oneLoader(catId) {
-      if (f.lang) return langLoader(kind, f.lang, catId, f);
+      if (loadLang) return langLoader(kind, loadLang, catId, f);
       if (!f.year && !f.star && f.sort === 'added' && !anime) return function (p) {
         // أول صفحة بدون فلاتر: نفس كاش الرئيسية، فتنفتح فوراً وتتحدث بالخلفية
         if (!p && !catId) return persisted(kind === 2 ? 'ls' : 'lm', function () { return SRC.list(kind, 0).then(function (l) { return l.map(slim); }); }).then(remember);
@@ -1184,6 +1203,34 @@
           var out = [];
           r.forEach(function (l) { l.forEach(function (x) { if (!seen[x.nb]) { seen[x.nb] = 1; if (starOk(x)) out.push(x); } }); });
           return f.sort === 'added' ? out : sortItems(out, f.sort);
+        });
+      };
+    }
+    // فلترة الصوت بدون تصنيف: نكمّل نسحب لحد ما يطلع شي (أو تخلص المصادر)
+    function predOnly(ld, pr) {
+      return function (p) {
+        var tries = 0;
+        return (function go(q) {
+          return ld(q).then(function (l) {
+            if (!l || !l.length) return [];
+            var out = l.filter(pr);
+            return out.length || ++tries >= 6 ? out : go(q + 1);
+          });
+        })(p);
+      };
+    }
+    // البحث بكلمة «مدبلج» بالعنوان (3 صفحات بكل دفعة)
+    function dubTitles() {
+      var seen = {};
+      return function (batch) {
+        return Promise.all([0, 1, 2].map(function (i) {
+          var o = { level: 0, videoTitle: 'مدبلج', staffTitle: '', year: yearParam(f.year), page: batch * 3 + i, type: type };
+          if (f.star) o.star = f.star;
+          return api('AdvancedSearch?' + qs(o), 10 * 60e3).then(function (d) { return mapList(d, kind === 2); }).catch(function () { return []; });
+        })).then(function (r) {
+          var out = [];
+          r.forEach(function (l) { l.forEach(function (x) { if (!seen[x.nb]) { seen[x.nb] = 1; if (starOk(x)) out.push(x); } }); });
+          return out;
         });
       };
     }
@@ -1212,19 +1259,20 @@
       var srcCats = !cats.length ? [''] : any ? cats : [cats[0]];
       // كم عمل تقريباً بهاللغة (حتى نعرف نكدر نرتب الكل لو لا)
       var langTotal = 0;
-      if (f.lang) {
-        var lids = String(f.lang).split(','), fk = kind === 2 ? 'langFreqSeries' : 'langFreq';
+      if (loadLang) {
+        var lids = String(loadLang).split(','), fk = kind === 2 ? 'langFreqSeries' : 'langFreq';
         fr.forEach(function (c) {
           if (srcCats[0] && srcCats.indexOf(String(c.nb)) < 0) return;
           (c.langArray || []).forEach(function (l) { if (lids.indexOf(String(l.langNb)) >= 0) langTotal += parseInt(l[fk], 10) || 0; });
         });
       }
       var base = function () {
-        var ls = srcCats.map(function (c) { return c ? verified(oneLoader(c), anime ? function () { return true; } : catPred([c], en, arNames), pred, f.lang || anime ? null : advCat(c)) : oneLoader(c); });
+        var ls = srcCats.map(function (c) { return c ? verified(oneLoader(c), anime ? function () { return true; } : catPred([c], en, arNames), pred, loadLang || anime ? null : advCat(c)) : f.dub ? predOnly(oneLoader(c), pred) : oneLoader(c); });
+        if (!kmode && f.dub === 'dub' && !anime && !srcCats[0]) ls.push(dubTitles());   // + كل اللي عنوانه «مدبلج»
         return ls.length > 1 ? merged(ls, f.sort) : ls[0];
       };
       if (f.sort === 'added') return base();
-      if (f.lang) {
+      if (loadLang) {
         if (langTotal && langTotal <= 4000) return collectAll(base(), 4000, pred, f.sort);
         toast('هاللغة بيها أعمال هواية، فالترتيب يكون على اللي محمّل — اختار تصنيف حتى يصير دقيق', 6000);
         return base();
@@ -3475,8 +3523,8 @@
   /* ---- 🎄 أشرطة المواسم: تطلع بالرئيسية قرب المناسبة وتختفي بعدها ----
      from/to = شهر-يوم (تلف على رأس السنة). kw = كلمات TMDB (تنطابق بالاسم بالضبط وتنحفظ شهرين). */
   var SEASONS = [
-    { k: 'xmas', t: '🎄 أفلام الكرسمس', from: '12-01', to: '12-28', kw: ['christmas', 'christmas eve', 'santa claus'] },
-    { k: 'ny', t: '🎆 أفلام رأس السنة', from: '12-24', to: '01-04', kw: ["new year's eve", 'new year', "new year's day"] },
+    { k: 'xmas', t: '🎄 أفلام الكرسمس', from: '12-01', to: '12-28', kw: ['christmas', 'christmas eve', 'santa claus', 'christmas party', 'christmas tree', 'christmas gift', 'north pole', 'christmas spirit', 'holiday season'] },
+    { k: 'ny', t: '🎆 أفلام رأس السنة', from: '12-24', to: '01-04', kw: ["new year's eve", 'new year', "new year's day", 'new year party'] },
     { k: 'winter', t: '❄️ أفلام الشتاء: برد وثلج ومطر', from: '12-05', to: '02-20', kw: ['snow', 'winter', 'blizzard', 'snowstorm', 'rain', 'cold'] },
     { k: 'love', t: '❤️ أفلام عيد الحب', from: '02-01', to: '02-15', kw: ["valentine's day"] },
     { k: 'mom', t: '💐 أفلام عيد الأم', from: '03-07', to: '03-22', kw: ['mother daughter relationship', 'mother son relationship', 'single mother', 'motherhood'] },
@@ -3513,19 +3561,51 @@
       }).catch(function () { return null; });
     })).then(function (ids) { return ids.filter(Boolean); });
   }
-  // أفلام الموسم الموجودة بسينمانا (الأشهر أولاً). kids: رسوم وعائلي بس. تنحفظ 5 أيام.
-  function seasonItems(S, kids) {
-    return tmCached('ssn' + (kids ? 'k:' : ':') + S.k, 5 * 864e5, function () {
-      return (S.kw ? tmKwIds(S.kw) : Promise.resolve(null)).then(function (ids) {
-        if (ids && !ids.length) return [];
-        var q = function (pg) {
-          var o = Object.assign({ sort_by: 'popularity.desc', 'vote_count.gte': kids ? 20 : (S.vc || 80), page: pg }, ids ? { with_keywords: ids.join('|') } : (kids && S.qk) || S.q);
-          if (kids) { if (ids || !S.qk) o.with_genres = '16|10751'; } else if (!o.with_genres) o.without_genres = '27';
-          return tmdb('discover/movie', o, 3 * 864e5).then(function (d) { return d.results || []; }).catch(function () { return []; });
-        };
-        return Promise.all([q(1), q(2)]).then(function (r) { return tmRow(r[0].concat(r[1]), 'movie', 40); }).then(function (l) { return l.map(lite); });
+  // أفلام الموسم الموجودة بسينمانا (الأشهر أولاً). kids: رسوم وعائلي بس.
+  // أول دفعة = صفحات TMDB 1-3 (تنحفظ 5 أيام)، و«عرض المزيد» يكمّل 3 صفحات بكل مرة لحد 15 صفحة
+  var SSN_PG = 3, SSN_MAXPG = 15;
+  function seasonQ(S, kids) {
+    return (S.kw ? tmKwIds(S.kw) : Promise.resolve(null)).then(function (ids) {
+      if (ids && !ids.length) return null;
+      var o = Object.assign({ sort_by: 'popularity.desc', 'vote_count.gte': kids ? 10 : (S.vc || 25) }, ids ? { with_keywords: ids.join('|') } : (kids && S.qk) || S.q);
+      if (kids) { if (ids || !S.qk) o.with_genres = '16|10751'; } else if (!o.with_genres) o.without_genres = '27';
+      return o;
+    });
+  }
+  // صفحات TMDB من..لحد → الموجود بسينمانا. null = خلصت صفحات TMDB
+  function seasonPages(S, kids, from) {
+    return seasonQ(S, kids).then(function (o) {
+      if (!o || from > SSN_MAXPG) return null;
+      var pgs = []; for (var p = from; p < from + SSN_PG && p <= SSN_MAXPG; p++) pgs.push(p);
+      return Promise.all(pgs.map(function (pg) {
+        return tmdb('discover/movie', Object.assign({}, o, { page: pg }), 3 * 864e5).then(function (d) { return { r: d.results || [], tp: d.total_pages || 1 }; }).catch(function () { return { r: [], tp: 0 }; });
+      })).then(function (rs) {
+        var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
+        if (!all.length) return null;
+        return tmRow(all, 'movie', all.length).then(function (l) { l = l.map(lite); return { l: kids ? l.filter(kidsOk) : l, end: from + SSN_PG > Math.min(tp, SSN_MAXPG) }; });
       });
     });
+  }
+  function seasonItems(S, kids) {
+    return tmCached('ssn2' + (kids ? 'k:' : ':') + S.k, 5 * 864e5, function () {
+      return seasonPages(S, kids, 1).then(function (r) { return r ? r.l : []; });
+    });
+  }
+  // محمّل «عرض المزيد»: p=0 الدفعة الأولى، وبعدها نكمّل (ونعدّي الدفعات اللي ما طلع بيها شي بسينمانا)
+  function seasonLoader(S, kids, first) {
+    var seen, next, done;
+    var reset = function () { seen = {}; next = 1 + SSN_PG; done = false; first.forEach(function (x) { seen[x.nb] = 1; }); };
+    var more = function () {
+      if (done) return Promise.resolve([]);
+      var from = next; next += SSN_PG;
+      return seasonPages(S, kids, from).then(function (r) {
+        if (!r) { done = true; return []; }
+        if (r.end) done = true;
+        var l = r.l.filter(function (x) { if (seen[x.nb]) return false; seen[x.nb] = 1; return true; });
+        return l.length || done ? l : more();
+      });
+    };
+    return function (p) { if (!p) { reset(); return Promise.resolve(first); } return more(); };
   }
   // يرسم أشرطة المواسم بالصندوق، وحدة ورا الثانية (مو سوا) وبعد ما توكف ضغط
   function seasonRows(box, me, kids) {
@@ -3540,7 +3620,7 @@
           if (kids) l = l.filter(kidsOk);
           if (current !== me || l.length < 4) return;
           remember(l);
-          whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML(S.t, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d); });
+          whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML(S.t, l.slice(0, 20), seasonLoader(S, kids, l)); bindCards(d); });
         }).catch(function () {});
       });
     });
@@ -4448,14 +4528,24 @@
     var subsP = api('translationFiles/id/' + item.nb, 10 * 60e3).then(collectSubs).catch(function () {
       return api('allVideoInfo/id/' + item.nb).then(function (d) { return collectSubs(Array.isArray(d) ? d[0] : d); }).catch(function () { return []; });
     });
-    P.skip = []; store('cutProbe', { nb: item.nb, t: item.title || '' });
+    var playTok = P.tok = (P.tok || 0) + 1;
+    // ✂️ المقص: skippingDurations = لقطات تنقطع بالمشاهدة العائلية (مو المقدمة). المقدمة من allVideoInfo.introSkipping
+    P.skip = []; P.cuts = []; P.cutNext = 0; store('cutProbe', { nb: item.nb, t: item.title || '' });
+    $('#btnCut').hidden = true;
     api('skippingDurations/id/' + item.nb, 10 * 60e3).then(function (d) {
-      var st = (d && d.start) || [], en = (d && d.end) || [];
-      for (var i = 0; i < st.length; i++) if (+en[i] > +st[i]) P.skip.push({ a: +st[i], b: +en[i] });
+      if (P.tok !== playTok) return;
+      var st = (d && d.start) || [], en = (d && d.end) || [], l = [];
+      for (var i = 0; i < st.length; i++) if (+en[i] > +st[i]) l.push({ a: +st[i], b: +en[i] });
+      l.sort(function (x, y) { return x.a - y.a; }); P.cuts = l; cutBtn();
+      if (l.length && cutOn()) toast('✂️ المشاهدة العائلية: ' + l.length + ' لقطة راح تنقطع', 3000);
+    }).catch(function () {});
+    api('allVideoInfo/id/' + item.nb, 30 * 60e3).then(function (d) {
+      if (P.tok !== playTok) return;
+      var r = (Array.isArray(d) ? d[0] : d) || {};
+      (Array.isArray(r.introSkipping) ? r.introSkipping : []).forEach(function (x) { if (+x.end > +x.start) P.skip.push({ a: +x.start, b: +x.end }); });
     }).catch(function () {});
     $('#btnSkip').hidden = !show;
     applyLook(); P.v.playbackRate = 1; hideNextCard();
-    var playTok = P.tok = (P.tok || 0) + 1;
     P.started = false; P.fastTried = 0; P.playAt = Date.now(); P.switched = false;
     // الفيديو يبدي أول ما توصل الملفات، والترجمة تنربط من توصل (قبل جان ينتظرها)
     subsP.then(function (subs) {
@@ -4627,6 +4717,30 @@
     store(P.subKey, P.subShift);
     toast('توقيت الترجمة: ' + (P.subShift > 0 ? '+' : '') + P.subShift.toFixed(1) + ' ثانية', 1500);
   }
+  // ✂️ المشاهدة العائلية: محفوظة لكل حساب؛ حساب الأطفال شغّالة دائماً
+  function cutOn() { return isKids() || !!store('familyCut'); }
+  function cutBtn() {
+    var b = $('#btnCut'); if (!b) return;
+    b.hidden = !(P.cuts && P.cuts.length);
+    b.textContent = '✂️ المقص: ' + (cutOn() ? 'شغّال' : 'مطفي') + ' (' + (P.cuts || []).length + ')';
+  }
+  function cutToggle() {
+    if (isKids()) { toast('بحساب الأطفال المقص شغّال دائماً', 2500); return; }
+    store('familyCut', !store('familyCut')); cutBtn();
+    toast(cutOn() ? '✂️ المقص شغّال: اللقطات تنقطع وحدها' : 'المقص انطفى', 2500);
+    cutCheck();
+  }
+  // إذا الوقت داخل لقطة مقصوصة نطفر لنهايتها، وإذا قربت لقطة نضبط مؤقت دقيق حتى ما تبين ولا لحظة
+  function cutCheck() {
+    clearTimeout(P.cutTm);
+    if (!cutOn() || !P.cuts || !P.cuts.length) return;
+    var v = P.v, t = v.currentTime;
+    for (var i = 0; i < P.cuts.length; i++) {
+      var c = P.cuts[i];
+      if (t >= c.a - 0.05 && t < c.b - 0.2) { v.currentTime = c.b; if (Date.now() - (P.cutToast || 0) > 4000) { P.cutToast = Date.now(); toast('✂️', 900); } return; }
+      if (c.a > t) { if (!v.paused && c.a - t < 1.5) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - t) * 1000 / (v.playbackRate || 1) - 30)); return; }
+    }
+  }
   function skipIntro() {
     var v = P.v;
     if (P.seg) v.currentTime = P.seg.b;
@@ -4732,6 +4846,7 @@
     if (box._h !== html) { box._h = html; box.innerHTML = html; }
   }
   ['progress', 'loadedmetadata', 'seeked', 'emptied'].forEach(function (ev) { P.v.addEventListener(ev, drawBuf); });
+  ['seeked', 'playing'].forEach(function (ev) { P.v.addEventListener(ev, cutCheck); });
   P.v.addEventListener('timeupdate', function () {
     var v = P.v;
     if (v.duration) {
@@ -4745,6 +4860,7 @@
     if (!v.paused && P.lastStatT != null) { var dd = v.currentTime - P.lastStatT; if (dd > 0 && dd < 3) { P.statAcc = (P.statAcc || 0) + dd; if (P.autoQ && (P.okSecs = (P.okSecs || 0) + dd) > (P.upAfter || 240)) netUp(); } }
     P.lastStatT = v.currentTime;
     if (v.currentTime > 0) P.lastT = v.currentTime;
+    cutCheck();
     var seg = null;
     for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
     P.seg = seg;
@@ -4866,6 +4982,7 @@
       else if (a === 'prev') playPrev();
       else if (a === 'eps') openEpisodes();
       else if (a === 'skip') skipIntro();
+      else if (a === 'cut') cutToggle();
       else if (a === 'fit') {
         var curF = store('fit') || 'contain';
         openMenu('حجم الصورة', FITS.map(function (f) { return { label: f[1], v: f[0], on: f[0] === curF }; }), function (o) {
