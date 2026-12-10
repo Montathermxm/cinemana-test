@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.0';
+  var VERSION = '2.8.1';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -801,14 +801,21 @@
     if (lang === '9' || lang === 'ar') return true;
     var vl = r.videoLanguages; return !!(vl && /عرب|arab/i.test(String(vl.ar_title || '') + String(vl.en_title || '')));
   }
-  // مدبلج = صوت عربي وأصله مو عربي (TMDB أو تصنيف بلد عربي)
-  function dubForeign(it) {
-    if (!arabicAudio(it)) return false;
+  function arabCat(it) {
     var r = (it && it.raw) || {};
-    if (/مدبلج|دبلجة|dubbed/i.test([it.title, it.en, r.other_title].join(' '))) return true;
+    return (it.cats || []).concat((r.categories || []).map(function (c) { return c.ar_title || ''; }))
+      .some(function (c) { return /عربي|خليجي|مصري|عراقي|سوري|شامي|لبناني|مسرح|كويتي|سعودي|اردني|أردني|مغربي|تونسي|جزائري|فلسطيني|إماراتي|اماراتي|بحريني|قطري|عماني|يمني|سوداني|ليبي/.test(c); });
+  }
+  // مدبلج (صارم): مكتوب مدبلج بالعنوان أو التصنيف، أو صوته عربي وأصله أكيد مو عربي (TMDB original_language، أو رسوم/أنمي).
+  // اللي ما نعرف أصله ما ينحسب (قبل چان ينحسب، فطلعت أفلام عربية أصلية)
+  function dubForeign(it) {
+    var r = (it && it.raw) || {};
+    var cats = (it.cats || []).concat((r.categories || []).map(function (c) { return (c.ar_title || '') + ' ' + (c.en_title || ''); }));
+    if (/مدبلج|دبلجة|dubbed/i.test([it.title, it.en, r.other_title, r.ar_title, r.en_title].join(' ')) || cats.some(function (c) { return /مدبلج|دبلج|dubbed/i.test(c); })) return true;
+    if (!arabicAudio(it)) return false;
+    if (arabCat(it)) return false;
     var tr = tmRec(it); if (tr && tr.ol) return tr.ol !== 'ar';
-    return !(it.cats || []).concat((r.categories || []).map(function (c) { return c.ar_title || ''; }))
-      .some(function (c) { return /عربي|خليجي|مصري|عراقي|سوري|شامي|لبناني|مسرحي|كويتي|سعودي|اردني|أردني/.test(c); });
+    return cats.some(function (c) { return /رسوم|انمي|أنمي|كرتون|Animation|Anime/i.test(c); });
   }
   function labelOf(list, v) { for (var i = 0; i < list.length; i++) if (String(list[i][0]) === String(v || '')) return list[i][1]; return list[0][1]; }
   function yearParam(y) { return !y ? '1900,2100' : (y.indexOf(',') > 0 ? y : y + ',' + y); }
@@ -1219,6 +1226,16 @@
         })(p);
       };
     }
+    // صوته عربي وما نعرف أصله: نسأل TMDB عن لغته الأصلية (4 سوا) قبل ما نقرر
+    function dubPrep(ld) {
+      return function (p) {
+        return ld(p).then(function (l) {
+          if (!l || !l.length || !tmOn()) return l;
+          var amb = l.filter(function (x) { return !dubForeign(x) && arabicAudio(x) && !arabCat(x) && !tmRec(x) && !tmMatches()[x.root || x.nb]; }).slice(0, 40);
+          return pool(amb.map(function (x) { return function () { return tmMatchItem(x).catch(function () { return null; }); }; }), 4).then(function () { return l; });
+        });
+      };
+    }
     // البحث بكلمة «مدبلج» بالعنوان (3 صفحات بكل دفعة)
     function dubTitles() {
       var seen = {};
@@ -1267,7 +1284,7 @@
         });
       }
       var base = function () {
-        var ls = srcCats.map(function (c) { return c ? verified(oneLoader(c), anime ? function () { return true; } : catPred([c], en, arNames), pred, loadLang || anime ? null : advCat(c)) : f.dub ? predOnly(oneLoader(c), pred) : oneLoader(c); });
+        var ls = srcCats.map(function (c) { return c ? verified(oneLoader(c), anime ? function () { return true; } : catPred([c], en, arNames), pred, loadLang || anime ? null : advCat(c)) : f.dub ? predOnly(f.dub === 'dub' && !kmode ? dubPrep(oneLoader(c)) : oneLoader(c), pred) : oneLoader(c); });
         if (!kmode && f.dub === 'dub' && !anime && !srcCats[0]) ls.push(dubTitles());   // + كل اللي عنوانه «مدبلج»
         return ls.length > 1 ? merged(ls, f.sort) : ls[0];
       };
