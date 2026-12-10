@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.8';
+  var VERSION = '2.7.9';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -3482,13 +3482,29 @@
     { k: 'mom', t: '💐 أفلام عيد الأم', from: '03-07', to: '03-22', kw: ['mother daughter relationship', 'mother son relationship', 'single mother', 'motherhood'] },
     { k: 'summer', t: '🏖️ أفلام الصيف', from: '06-20', to: '08-25', kw: ['summer', 'summer vacation', 'summer camp', 'beach'] },
     { k: 'school', t: '🎒 العودة للمدارس', from: '09-01', to: '09-25', kw: ['high school', 'school', 'teacher'] },
-    { k: 'hw', t: '🎃 أفلام الهالوين', from: '10-15', to: '11-01', kw: ['halloween'] }
+    { k: 'hw', t: '🎃 أفلام الهالوين', from: '10-15', to: '11-01', kw: ['halloween'] },
+    // المناسبات الهجرية: anchor تاريخ معروف، والباقي يتحسب بالسنة القمرية (354.367 يوم، الفرق يوم أو يومين بعد 10 سنين)
+    { k: 'fitr', t: '🎉 أفلام العيد: كوميديا وعائلي', hijri: '2027-03-10', before: 4, after: 4,
+      q: { with_original_language: 'ar', with_genres: '35|10751', 'vote_count.gte': 15 }, qk: { with_genres: '16', 'vote_count.gte': 300 } },
+    { k: 'adha', t: '🐑 أفلام عيد الأضحى: كوميديا وعائلي', hijri: '2027-05-17', before: 5, after: 5,
+      q: { with_original_language: 'ar', with_genres: '35|10751', 'vote_count.gte': 15 }, qk: { with_genres: '16', 'vote_count.gte': 300 } },
+    { k: 'mawlid', t: '🕌 أفلام إسلامية وتاريخية (المولد النبوي)', hijri: '2027-08-15', before: 6, after: 3,
+      kw: ['islam', 'prophet muhammad', 'islamic history', 'muslim', 'mecca', 'hajj'], vc: 15 }
   ];
+  var LUNAR = 354.367 * 864e5;
+  function hijriNear(anchor, before, after, now) {
+    var a = new Date(anchor + 'T00:00:00').getTime(), k = Math.round((now - a) / LUNAR), d = a + k * LUNAR;
+    return now >= d - before * 864e5 && now <= d + (after + 1) * 864e5;
+  }
   function seasonsNow(d) {
     if (store('seasonMode') === 'off') return [];
     d = d || new Date();
     var md = function (x) { var a = x.split('-'); return +a[0] * 100 + +a[1]; }, t = (d.getMonth() + 1) * 100 + d.getDate();
-    return SEASONS.filter(function (S) { var a = md(S.from), b = md(S.to); return a <= b ? t >= a && t <= b : t >= a || t <= b; }).slice(0, 3);
+    var on = SEASONS.filter(function (S) {
+      if (S.hijri) return hijriNear(S.hijri, S.before, S.after, d.getTime());
+      var a = md(S.from), b = md(S.to); return a <= b ? t >= a && t <= b : t >= a || t <= b;
+    });
+    return on.filter(function (S) { return S.hijri; }).concat(on.filter(function (S) { return !S.hijri; })).slice(0, 3);   // المناسبات الهجرية أولاً
   }
   function tmKwIds(names) {
     return Promise.all(names.map(function (n) {
@@ -3500,11 +3516,11 @@
   // أفلام الموسم الموجودة بسينمانا (الأشهر أولاً). kids: رسوم وعائلي بس. تنحفظ 5 أيام.
   function seasonItems(S, kids) {
     return tmCached('ssn' + (kids ? 'k:' : ':') + S.k, 5 * 864e5, function () {
-      return tmKwIds(S.kw).then(function (ids) {
-        if (!ids.length) return [];
+      return (S.kw ? tmKwIds(S.kw) : Promise.resolve(null)).then(function (ids) {
+        if (ids && !ids.length) return [];
         var q = function (pg) {
-          var o = { with_keywords: ids.join('|'), sort_by: 'popularity.desc', 'vote_count.gte': kids ? 20 : 80, page: pg };
-          if (kids) o.with_genres = '16|10751'; else o.without_genres = '27';
+          var o = Object.assign({ sort_by: 'popularity.desc', 'vote_count.gte': kids ? 20 : (S.vc || 80), page: pg }, ids ? { with_keywords: ids.join('|') } : (kids && S.qk) || S.q);
+          if (kids) { if (ids || !S.qk) o.with_genres = '16|10751'; } else if (!o.with_genres) o.without_genres = '27';
           return tmdb('discover/movie', o, 3 * 864e5).then(function (d) { return d.results || []; }).catch(function () { return []; });
         };
         return Promise.all([q(1), q(2)]).then(function (r) { return tmRow(r[0].concat(r[1]), 'movie', 40); }).then(function (l) { return l.map(lite); });
@@ -3972,7 +3988,7 @@
       '<h2>🎞️ المعاينة المتحركة على الكروت</h2><div class="chips">' + opt('spv', 'on', 'شغّالة', spriteOn()) + opt('spv', 'off', 'مطفية', !spriteOn()) + '</div>' +
       '<h2>🌙 قسم رمضان</h2><div class="chips">' + opt('rm', 'auto', 'تلقائي (بموسمه)', (store('ramadanMode') || 'auto') === 'auto') +
       opt('rm', 'on', 'دائماً ظاهر', store('ramadanMode') === 'on') + opt('rm', 'off', 'مخفي', store('ramadanMode') === 'off') + '</div>' +
-      '<h2>🎄 أشرطة المواسم بالرئيسية</h2><p class="hint">أفلام الكرسمس، رأس السنة، الشتاء، عيد الحب، عيد الأم، الصيف، المدارس، الهالوين: كل شريط يطلع قرب مناسبته ويختفي بعدها.' + (seasonsNow().length ? ' هسه ظاهر: ' + esc(seasonsNow().map(function (S) { return S.t; }).join('، ')) + '.' : '') + '</p><div class="chips">' +
+      '<h2>🎄 أشرطة المواسم بالرئيسية</h2><p class="hint">الكرسمس، رأس السنة، الشتاء، عيد الحب، عيد الأم، الصيف، المدارس، الهالوين، عيد الفطر، عيد الأضحى، المولد النبوي: كل شريط يطلع قرب مناسبته ويختفي بعدها.' + (seasonsNow().length ? ' هسه ظاهر: ' + esc(seasonsNow().map(function (S) { return S.t; }).join('، ')) + '.' : '') + '</p><div class="chips">' +
       opt('ssn', 'auto', 'تلقائي (بموسمها)', store('seasonMode') !== 'off') + opt('ssn', 'off', 'مخفية', store('seasonMode') === 'off') + '</div>' +
       '<h2>🖼️ شاشة التوقف السينمائية</h2><div class="chips">' + [[0, 'مطفية'], [3, 'بعد 3 دقايق'], [5, 'بعد 5 دقايق'], [10, 'بعد 10 دقايق']].map(function (o) { return opt('sv', o[0], o[1], saverMins() === o[0]); }).join('') + '</div>' +
       '<h2>▶ المعاينة التلقائية (مثل نتفلكس)</h2><p class="hint">تقف على فلم بالواجهة أو تفتح صفحته، وبعد ثانيتين يشتغل مقطع منه بالخلفية.</p><div class="chips">' +
