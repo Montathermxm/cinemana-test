@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.1';
+  var VERSION = '2.8.2';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4559,6 +4559,7 @@
     api('allVideoInfo/id/' + item.nb, 30 * 60e3).then(function (d) {
       if (P.tok !== playTok) return;
       var r = (Array.isArray(d) ? d[0] : d) || {};
+      if (!show) return;   // الأفلام: بلا زر تخطي المقدمة (طلب المستخدم)
       (Array.isArray(r.introSkipping) ? r.introSkipping : []).forEach(function (x) { if (+x.end > +x.start) P.skip.push({ a: +x.start, b: +x.end }); });
     }).catch(function () {});
     $('#btnSkip').hidden = !show;
@@ -4881,7 +4882,7 @@
     var seg = null;
     for (var j = 0; j < (P.skip || []).length; j++) if (v.currentTime >= P.skip[j].a && v.currentTime < P.skip[j].b - 1) seg = P.skip[j];
     P.seg = seg;
-    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (seg && $('#menu').hidden && !P.el.classList.contains('osd')) sb.focus(); }
+    var sb = $('#skipIntro'); if (sb.hidden === !!seg) { sb.hidden = !seg; if (!seg && document.activeElement === sb) sb.blur(); }   // ما يتحدد وحده: OK تطلّع شريط التحكم
     for (var i = 0; i < c.length; i++) { if (c[i].a > t) break; if (t <= c[i].b) { txt = c[i].t; break; } }
     var s = $('#subs'); if (s.textContent !== txt) s.innerText = txt;
     var sec = Math.floor(v.currentTime);
@@ -5081,7 +5082,8 @@
       if (act === bar && (k === KEY.LEFT || k === KEY.RIGHT)) { e.preventDefault(); seek(k === KEY.RIGHT ? 10 : -10); return; }
       if (!osd && $('#menu').hidden) {
         e.preventDefault();
-        if (k === KEY.ENTER && !$('#skipIntro').hidden) { skipIntro(); return; }
+        if (k === KEY.ENTER && !$('#skipIntro').hidden && document.activeElement === $('#skipIntro')) { skipIntro(); return; }
+        if (k === KEY.DOWN && !$('#skipIntro').hidden && document.activeElement !== $('#skipIntro')) { $('#skipIntro').focus(); return; }   // تحت = تروح لزر تخطي المقدمة
         if (k === KEY.RIGHT) seek(10);
         else if (k === KEY.LEFT) seek(-10);
         else if (k === KEY.ENTER) togglePlay();
