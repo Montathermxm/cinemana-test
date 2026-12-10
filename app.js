@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.8.5';
+  var VERSION = '2.8.6';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4156,6 +4156,7 @@
     ['cutScenes', 'skipScenes', 'censoredScenes', 'familyMode', 'familySkip', 'videoCuts', 'scenes', 'censorship', 'parentalControl', 'skippingScenes'].forEach(function (n) {
       seq = seq.then(function () { return get(n + '/id/' + it.nb).then(function (t) { line(n + ': OK ' + t.slice(0, 200).replace(/\s+/g, ' ')); }, function (e) { line(n + ': ✗ ' + String(e.message).slice(0, 40)); }); });
     });
+    seq = seq.then(function () { if (CUTLOG.length) { line('سجل المقص (آخر تشغيل):'); line(CUTLOG.slice(-30).join(' | ')); } });
     seq.then(function () { line('خلص. صوّر الشاشة ودزها.'); focus($('[data-v="cut"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
   }
   function runDiag() {
@@ -4755,8 +4756,15 @@
     var m = $('#cutMask'), v = P.v;
     if (!m) { m = document.createElement('div'); m.id = 'cutMask'; m.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;background:#000;display:none'; $('#vbox').appendChild(m); }
     if (on === !!P.cutMasked) return;
-    P.cutMasked = on; m.style.display = on ? 'block' : 'none';
+    P.cutMasked = on; m.style.display = on ? 'block' : 'none'; v.style.visibility = on ? 'hidden' : '';
     if (on) { P.cutMuted = v.muted; v.muted = true; } else v.muted = !!P.cutMuted;
+    cutLog(on ? 'أسود' : 'ظاهر');
+  }
+  // سجل المقص (آخر 60 حدث) حتى نشوفه بـ «✂️ فحص المقص» إذا بانت لقطة
+  var CUTLOG = [];
+  function cutLog(ev) {
+    var v = P.v; CUTLOG.push((Date.now() % 1e6 / 1000).toFixed(1) + ' ' + ev + ' t=' + (v ? v.currentTime.toFixed(1) : '?') + (v && v.seeking ? ' seeking' : ''));
+    if (CUTLOG.length > 60) CUTLOG.shift();
   }
   function cutCheck() {
     clearTimeout(P.cutTm);
@@ -4769,23 +4777,24 @@
     if (H) {
       if ((now - H.at > 2000 && (t < H.c.a - 1 || t > H.c.b + 8)) || now - H.at > (H.c.b - H.c.a) * 1000 + 20000) { P.cutHold = null; }   // المستخدم راح لمكان ثاني
       else {
-        if (t >= H.c.b && t > H.lastT + 0.02 && now - H.at > 500) H.ok++;
+        if (t >= H.c.b + 0.8 && t > H.lastT + 0.02 && now - H.at > 1200) H.ok++;
         H.lastT = t;
-        if (H.ok < 2) { cutMask(true); return; }
-        P.cutHold = null;
+        if (H.ok < 3) { cutMask(true); return; }
+        cutLog('خلصت اللقطة'); P.cutHold = null;
       }
     }
     for (var i = 0; i < P.cuts.length; i++) {
       var c = P.cuts[i];
-      if (t >= c.a - 0.5 && t < c.b) {   // نطفر قبل ما تبدي اللقطة بنص ثانية
+      if (t >= c.a - 1.5 && t < c.b) {   // نطفر قبل ما تبدي اللقطة بثانية ونص (التلفزيون بطيء بالتحديث)
         cutMask(true);
         if (P.cutJ === c && now - P.cutJAt < 15000) return;   // طفرنا لهاي اللقطة قبل شوية: نخليها تخلص وهي مخفية
         P.cutJ = c; P.cutJAt = now; P.cutHold = { c: c, at: now, ok: 0, lastT: 1e9 };
+        cutLog('طفرة ' + c.a.toFixed(1) + '→' + c.b.toFixed(1));
         v.currentTime = Math.min(c.b + 0.4, (v.duration || 1e9) - 1);
         if (now - (P.cutToast || 0) > 4000) { P.cutToast = now; toast('✂️', 900); }
         return;
       }
-      if (c.a > t) { cutMask(false); if (!v.paused && c.a - t < 2) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - 0.5 - t) * 1000 / (v.playbackRate || 1) - 60)); return; }
+      if (c.a > t) { cutMask(false); if (!v.paused && c.a - t < 3) P.cutTm = setTimeout(cutCheck, Math.max(0, (c.a - 1.5 - t) * 1000 / (v.playbackRate || 1) - 60)); return; }
     }
     cutMask(false);
   }
@@ -4894,6 +4903,7 @@
     if (box._h !== html) { box._h = html; box.innerHTML = html; }
   }
   ['progress', 'loadedmetadata', 'seeked', 'emptied'].forEach(function (ev) { P.v.addEventListener(ev, drawBuf); });
+  ['seeked', 'waiting', 'playing'].forEach(function (ev) { P.v.addEventListener(ev, function () { if (P.cutHold || P.cutMasked) cutLog(ev); }); });
   ['seeked', 'playing'].forEach(function (ev) { P.v.addEventListener(ev, cutCheck); });
   P.v.addEventListener('timeupdate', function () {
     var v = P.v;
