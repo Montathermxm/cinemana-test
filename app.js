@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.3';
+  var VERSION = '2.9.4';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -1515,7 +1515,11 @@
       });
       reqs.push(api('AdvancedSearch?' + qs({ level: 0, videoTitle: '', staffTitle: st.q, year: '1900,2100', page: 0, type: type }), 10 * 60e3)
         .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; }));
+      // 2.9.4: الأعمال اللي ما تطلع بمستوى 0 (مخفية بالتطبيق الرسمي) نجربها بمستوى 1 هم (مو للأطفال)
+      if (!isKids()) reqs.push(api('AdvancedSearch?' + qs({ level: 1, videoTitle: st.q, staffTitle: '', year: '1900,2100', page: 0, type: type }), 10 * 60e3)
+        .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; }));
     });
+    if (st.q && st.q.trim().length > 1) store('lastQ', st.q.trim());
     return Promise.all(reqs).then(function (r) {
       var seen = {}, out = [];
       r.forEach(function (l) { l.forEach(function (it) { if (!seen[it.nb]) { seen[it.nb] = 1; out.push(it); } }); });
@@ -4539,7 +4543,35 @@
     var out = $('#diag'), line = function (x) { out.textContent += x + '\n'; };
     out.textContent = '🔎 فحص الأفلام المخفية\n';
     var seq = Promise.resolve();
-    (store('epsFail') ? [] : ['الست', 'الجواهرجي', 'فيها ايه يعني']).forEach(function (t) {
+    // 2.9.4: يفحص آخر شي دورت عليه بالبحث (مثلاً «برشامة»)، وكل نتيجة نشوف ملفاتها تشتغل لو لا
+    var lq = store('lastQ');
+    line(lq ? 'يفحص آخر بحث: «' + lq + '»' : 'ماكو بحث سابق: دور على الاسم بصفحة البحث أول، وارجع هنا');
+    if (lq) [0, 1, 2].forEach(function (lv) {
+      ['movies', 'series'].forEach(function (ty) {
+        seq = seq.then(function () {
+          return xhr(host(API_PATH) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: lq, staffTitle: '', year: '1900,2100', page: 0, type: ty })).then(function (r) {
+            var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
+            line('«' + lq + '» level ' + lv + ' ' + (ty === 'movies' ? 'أفلام' : 'مسلسلات') + ': ' + l.length + (l.length ? ' — ' + l.slice(0, 4).map(function (o) { return (o.ar_title || o.en_title) + ' ' + (o.year || '') + ' #' + o.nb; }).join(' ، ') : ''));
+            l.slice(0, 3).forEach(function (o) { lqIds[o.nb] = (o.ar_title || o.en_title) + (lv ? ' (level ' + lv + ')' : ''); });
+          }, function (e) { line('level ' + lv + ' ' + ty + ': ✗ ' + e.message); });
+        });
+      });
+    });
+    var lqIds = {};
+    if (lq) seq = seq.then(function () {
+      var ids = Object.keys(lqIds).slice(0, 6), s2 = Promise.resolve();
+      if (!ids.length) line('«' + lq + '» ما موجود بسينمانا بأي مستوى (لو اسمه مكتوب غير شكل: جرب حرف ة/ه أو الاسم الإنگليزي)');
+      ids.forEach(function (id) {
+        s2 = s2.then(function () {
+          return xhr(host(API_PATH) + 'transcoddedFiles/id/' + id).then(function (r) {
+            var o = []; try { o = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
+            line('ملفات ' + lqIds[id] + ' #' + id + ': ' + (o.length ? '✓ ' + o.length + ' جودة (يشتغل)' : '✗ ماكو ملفات'));
+          }, function (e) { line('ملفات #' + id + ': ✗ ' + e.message); });
+        });
+      });
+      return s2;
+    });
+    (store('epsFail') || lq ? [] : ['الست', 'الجواهرجي', 'فيها ايه يعني']).forEach(function (t) {
       [0, 1, 2].forEach(function (lv) {
         ['movies', 'series'].forEach(function (ty) {
           seq = seq.then(function () {
@@ -4552,7 +4584,7 @@
       });
     });
     var ef = store('epsFail');
-    if (ef && ef.nb) {
+    if (ef && ef.nb && !lq) {
       var id = ef.nb;
       seq = seq.then(function () { line('— حلقات ' + ef.t + ' (' + id + '): ' + ef.e); });
       ['videoSeason/id/' + id, 'videoSeason/id/' + id + '/level/0', 'videoSeason/id/' + id + '/level/1', 'allVideoInfo/id/' + id, 'videoEpisodes/id/' + id, 'episodes/id/' + id, 'seasons/id/' + id,
