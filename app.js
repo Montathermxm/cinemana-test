@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.7.6';
+  var VERSION = '2.7.7';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -1113,8 +1113,8 @@
       (kmode ? '<button class="f chip' + (kmode === 'anim' ? ' on' : '') + '" data-km="anim">🎈 أنيميشن</button><button class="f chip' + (kmode === 'anime' ? ' on' : '') + '" data-km="anime">🗾 أنمي</button>' : '') +
       (anime ? '<button class="f chip' + (kind === 2 ? ' on' : '') + '" data-k="2">مسلسلات</button><button class="f chip' + (kind === 1 ? ' on' : '') + '" data-k="1">أفلام</button>' : '') +
       (anime ? '' : '<button class="f fbtn" data-f="cat"><span>التصنيف</span><b id="fv-cat">' + (f.cat.length ? '…' : 'الكل') + '</b></button>') +
-      (kmode ? '<button class="f fbtn" data-f="dub"><span>الصوت</span><b>' + esc(labelOf(DUBS, f.dub)) + '</b></button>' :
-        '<button class="f fbtn" data-f="lang"><span>اللغة</span><b>' + esc(labelOf(LANGS, f.lang)) + '</b></button>') +
+      (kmode ? '' : '<button class="f fbtn" data-f="lang"><span>اللغة</span><b>' + esc(labelOf(LANGS, f.lang)) + '</b></button>') +
+      '<button class="f fbtn" data-f="dub"><span>الصوت</span><b>' + esc(labelOf(DUBS, f.dub)) + '</b></button>' +
       '<button class="f fbtn" data-f="year"><span>السنة</span><b>' + esc(yearLabel(f.year)) + '</b></button>' +
       '<button class="f fbtn" data-f="star"><span>IMDb</span><b>' + esc(labelOf(STARS, f.star)) + '</b></button>' +
       '<button class="f fbtn" data-f="sort"><span>الترتيب</span><b>' + esc(labelOf(SORTS, f.sort)) + '</b></button>' +
@@ -1734,6 +1734,7 @@
         return '<button class="f card colc" data-col="' + esc(k) + '" data-ct="' + esc(seriesBase(o.title) || o.title) + '"><div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(o.thumb)) + '" onerror="__imgErr(this)"><span class="badge">سلسلة</span></div>' +
           '<div class="t">' + esc(seriesBase(o.title) || o.title) + '</div><div class="m"><span class="c">كل الأجزاء ‹</span></div></button>';
       }).join('') + '</div></div>';
+      html += '<div id="ssnRows"></div>';
       if (r[0].length) html += rowHTML('🎈 أفلام كرتون', r[0], LOAD.kids(1));
       if (r[1].length) html += rowHTML('📺 مسلسلات كرتون', r[1], LOAD.kids(2));
       view.innerHTML = html + '<div style="height:80px"></div>';
@@ -1741,6 +1742,7 @@
       $$('[data-kgo]', view).forEach(function (b) { b.onclick = function () { var km = b.getAttribute('data-kgo'); go(function () { renderBrowse(1, km === 'anime' ? 'أنمي' : 'أنيميشن', null, true, km); }); }; });
       $$('.colc', view).forEach(function (c) { c.onclick = function () { var col = c.getAttribute('data-col'), t = c.getAttribute('data-ct'); go(function () { renderColPage(col, t); }); }; });
       lazyRows(view); if (cw.length) cwThumbs(me);
+      setTimeout(function () { seasonRows($('#ssnRows'), me, true); }, 1500);
       focus($('.card', view)); if (window.__homeReady) window.__homeReady();
     });
   }
@@ -3470,10 +3472,68 @@
   }
 
   /* ---- صفوف إضافية بالرئيسية: رمضان (بموسمه) + جواهر مخفية ---- */
+  /* ---- 🎄 أشرطة المواسم: تطلع بالرئيسية قرب المناسبة وتختفي بعدها ----
+     from/to = شهر-يوم (تلف على رأس السنة). kw = كلمات TMDB (تنطابق بالاسم بالضبط وتنحفظ شهرين). */
+  var SEASONS = [
+    { k: 'xmas', t: '🎄 أفلام الكرسمس', from: '12-01', to: '12-28', kw: ['christmas', 'christmas eve', 'santa claus'] },
+    { k: 'ny', t: '🎆 أفلام رأس السنة', from: '12-24', to: '01-04', kw: ["new year's eve", 'new year', "new year's day"] },
+    { k: 'winter', t: '❄️ أفلام الشتاء: برد وثلج ومطر', from: '12-05', to: '02-20', kw: ['snow', 'winter', 'blizzard', 'snowstorm', 'rain', 'cold'] },
+    { k: 'love', t: '❤️ أفلام عيد الحب', from: '02-01', to: '02-15', kw: ["valentine's day"] },
+    { k: 'mom', t: '💐 أفلام عيد الأم', from: '03-07', to: '03-22', kw: ['mother daughter relationship', 'mother son relationship', 'single mother', 'motherhood'] },
+    { k: 'summer', t: '🏖️ أفلام الصيف', from: '06-20', to: '08-25', kw: ['summer', 'summer vacation', 'summer camp', 'beach'] },
+    { k: 'school', t: '🎒 العودة للمدارس', from: '09-01', to: '09-25', kw: ['high school', 'school', 'teacher'] },
+    { k: 'hw', t: '🎃 أفلام الهالوين', from: '10-15', to: '11-01', kw: ['halloween'] }
+  ];
+  function seasonsNow(d) {
+    if (store('seasonMode') === 'off') return [];
+    d = d || new Date();
+    var md = function (x) { var a = x.split('-'); return +a[0] * 100 + +a[1]; }, t = (d.getMonth() + 1) * 100 + d.getDate();
+    return SEASONS.filter(function (S) { var a = md(S.from), b = md(S.to); return a <= b ? t >= a && t <= b : t >= a || t <= b; }).slice(0, 3);
+  }
+  function tmKwIds(names) {
+    return Promise.all(names.map(function (n) {
+      return tmdb('search/keyword', { query: n }, 60 * 864e5).then(function (d) {
+        var r = (d.results || []).filter(function (x) { return String(x.name).toLowerCase() === n; })[0]; return r ? r.id : null;
+      }).catch(function () { return null; });
+    })).then(function (ids) { return ids.filter(Boolean); });
+  }
+  // أفلام الموسم الموجودة بسينمانا (الأشهر أولاً). kids: رسوم وعائلي بس. تنحفظ 5 أيام.
+  function seasonItems(S, kids) {
+    return tmCached('ssn' + (kids ? 'k:' : ':') + S.k, 5 * 864e5, function () {
+      return tmKwIds(S.kw).then(function (ids) {
+        if (!ids.length) return [];
+        var q = function (pg) {
+          var o = { with_keywords: ids.join('|'), sort_by: 'popularity.desc', 'vote_count.gte': kids ? 20 : 80, page: pg };
+          if (kids) o.with_genres = '16|10751'; else o.without_genres = '27';
+          return tmdb('discover/movie', o, 3 * 864e5).then(function (d) { return d.results || []; }).catch(function () { return []; });
+        };
+        return Promise.all([q(1), q(2)]).then(function (r) { return tmRow(r[0].concat(r[1]), 'movie', 40); }).then(function (l) { return l.map(lite); });
+      });
+    });
+  }
+  // يرسم أشرطة المواسم بالصندوق، وحدة ورا الثانية (مو سوا) وبعد ما توكف ضغط
+  function seasonRows(box, me, kids) {
+    if (!box || !tmOn()) return;
+    var list = seasonsNow(); if (!list.length) return;
+    var seq = Promise.resolve();
+    list.forEach(function (S) {
+      var d = document.createElement('div'); box.appendChild(d);
+      seq = seq.then(function () {
+        if (current !== me) return;
+        return seasonItems(S, kids).then(function (l) {
+          if (kids) l = l.filter(kidsOk);
+          if (current !== me || l.length < 4) return;
+          remember(l);
+          whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML(S.t, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d); });
+        }).catch(function () {});
+      });
+    });
+  }
   function extraHomeRows(box, me) {
     if (!box || isKids() || !tmOn()) return;
     var R = ramadanNow();
-    var d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d1); box.appendChild(d2);
+    var d0 = document.createElement('div'), d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d0); box.appendChild(d1); box.appendChild(d2);
+    setTimeout(function () { seasonRows(d0, me); }, 1500);
     if (R) ramadanSeries(R).then(function (l) { if (current !== me || l.length < 3) return; d1.innerHTML = rowHTML('🌙 مسلسلات رمضان ' + R.y, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d1); });
     setTimeout(function () {
       if (current !== me) return;
@@ -3912,6 +3972,8 @@
       '<h2>🎞️ المعاينة المتحركة على الكروت</h2><div class="chips">' + opt('spv', 'on', 'شغّالة', spriteOn()) + opt('spv', 'off', 'مطفية', !spriteOn()) + '</div>' +
       '<h2>🌙 قسم رمضان</h2><div class="chips">' + opt('rm', 'auto', 'تلقائي (بموسمه)', (store('ramadanMode') || 'auto') === 'auto') +
       opt('rm', 'on', 'دائماً ظاهر', store('ramadanMode') === 'on') + opt('rm', 'off', 'مخفي', store('ramadanMode') === 'off') + '</div>' +
+      '<h2>🎄 أشرطة المواسم بالرئيسية</h2><p class="hint">أفلام الكرسمس، رأس السنة، الشتاء، عيد الحب، عيد الأم، الصيف، المدارس، الهالوين: كل شريط يطلع قرب مناسبته ويختفي بعدها.' + (seasonsNow().length ? ' هسه ظاهر: ' + esc(seasonsNow().map(function (S) { return S.t; }).join('، ')) + '.' : '') + '</p><div class="chips">' +
+      opt('ssn', 'auto', 'تلقائي (بموسمها)', store('seasonMode') !== 'off') + opt('ssn', 'off', 'مخفية', store('seasonMode') === 'off') + '</div>' +
       '<h2>🖼️ شاشة التوقف السينمائية</h2><div class="chips">' + [[0, 'مطفية'], [3, 'بعد 3 دقايق'], [5, 'بعد 5 دقايق'], [10, 'بعد 10 دقايق']].map(function (o) { return opt('sv', o[0], o[1], saverMins() === o[0]); }).join('') + '</div>' +
       '<h2>▶ المعاينة التلقائية (مثل نتفلكس)</h2><p class="hint">تقف على فلم بالواجهة أو تفتح صفحته، وبعد ثانيتين يشتغل مقطع منه بالخلفية.</p><div class="chips">' +
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
@@ -3942,6 +4004,7 @@
         else if (g === 'tm') store('tmdbOff', v === 'off');
         else if (g === 'spv') store('noSpritePv', v === 'off');
         else if (g === 'rm') { store('ramadanMode', v); var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = !ramadanNow(); }
+        else if (g === 'ssn') store('seasonMode', v);
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
         else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
