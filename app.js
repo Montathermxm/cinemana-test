@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.1';
+  var VERSION = '2.9.2';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -483,7 +483,8 @@
     actors: function () { renderActors(); },
     plays: function () { renderPlays(); },
     discover: function () { renderDiscover(); },
-    ramadan: function () { renderRamadan(); }
+    ramadan: function () { renderRamadan(); },
+    short: function () { renderShort(); }
   };
   function openTab(name) {
     stopPreview(); cancelPre(); clearTimeout(heroT); stack = []; dropCardQ(); setNav(name); current = TABS[name]; lastContentFocus = null; view._typing = null; $('#pick').hidden = true;
@@ -1731,7 +1732,10 @@
       $('#quoteBtn').onclick = function () { openQuote(show, { seasons: seasons, bySeason: bySeason, sel: function () { return sel; }, playEp: playEp }); };
       drawSeason(sel);
       focus($('#play'));
-    }).catch(function (e) { $('#eps').innerHTML = errorBox(e); bindRetry(); });
+    }).catch(function (e) {
+      store('epsFail', { nb: String(root), t: show.title || '', e: String(e && e.message || '') });   // لـ «🔎 فحص الأفلام المخفية»
+      $('#eps').innerHTML = '<div class="msg">سينمانا ما رضت تعطي حلقات هذا المسلسل 😕<br><small>' + esc(e && e.message) + '</small><br><small>إذا تريد نعرف السبب: الإعدادات ← تشخيص ← «🔎 فحص الأفلام المخفية» وصوّر الشاشة.</small><br><br><button class="f btn" data-retry="1">إعادة المحاولة</button></div>'; bindRetry();
+    });
   }
 
   /* ================= الملفات (profiles) ================= */
@@ -2815,6 +2819,15 @@
     var p = $('.poster', c); if (p && r.a != null && isKids() && !$('.ageb', p)) p.insertAdjacentHTML('beforeend', '<span class="ageb">' + ageTxt(r.a) + '</span>');
     if (isKids()) { var it = cache[c.getAttribute('data-nb')]; if (it && !kidsOk(it)) { var foc = document.activeElement === c, nx = c.nextElementSibling || c.previousElementSibling; c.style.display = 'none'; if (TVX && c.parentNode) slideTo(c.parentNode, slideX(c.parentNode)); if (foc && nx) focus(nx); } }   // طلع للكبار بعد المطابقة
   }
+  // الشارات تنحط شوية شوية (3 كل 250ms) وبس إذا ماكو ضغط: قبل چانت 51 شارة تنحط بنفس اللحظة وتثقّل الضغطة الجاية
+  var BQ = [], bqT = 0;
+  function badgeQ(c, r) { BQ.push([c, r]); if (BQ.length > 120) BQ.splice(0, BQ.length - 120); if (!bqT) bqT = setTimeout(badgePump, 250); }
+  function badgePump() {
+    bqT = 0; if (!BQ.length) return;
+    if (Date.now() - keyAt < 1200) { bqT = setTimeout(badgePump, 600); return; }
+    BQ.splice(0, 3).forEach(function (x) { if (document.body.contains(x[0])) tmPutBadge(x[0], x[1]); });
+    if (BQ.length) bqT = setTimeout(badgePump, 250);
+  }
   var keyAt = 0;   // آخر ضغطة زر: وقت التنقل نأجل شغل الخلفية حتى الحركة تبقى خفيفة
   function tmCardPump() {
     if (Date.now() - keyAt < 900) { clearTimeout(tmCardPump._t); tmCardPump._t = setTimeout(tmCardPump, 900); return; }
@@ -2823,7 +2836,7 @@
       if (!document.body.contains(c)) continue;
       tmCardBusy++; tmCardN++;
       (function (c) {
-        tmMatchItem(cache[c.getAttribute('data-nb')]).then(function (r) { if (r) return idleP().then(function () { if (document.body.contains(c)) tmPutBadge(c, r); }); }).then(function () { tmCardBusy--; setTimeout(tmCardPump, 120); });
+        tmMatchItem(cache[c.getAttribute('data-nb')]).then(function (r) { if (r) badgeQ(c, r); }).then(function () { tmCardBusy--; setTimeout(tmCardPump, 120); });
       })(c);
     }
   }
@@ -3764,7 +3777,7 @@
   }
   // ⏱️ مسلسلات قصيرة: TMDB نوع «Miniseries» (with_type=2)، الأحدث عرضاً أولاً، الموجود منها بسينمانا.
   // الشريط: أول 3 صفحات (يتحدث كل 6 ساعات بالخلفية)، و«عرض المزيد» يكمّل لحد 25 صفحة (500 مسلسل بـ TMDB)
-  var SH_PG = 3, SH_MAXPG = 25;
+  var SH_PG = 5, SH_MAXPG = 25;
   function shortPages(from) {
     if (!tmOn() || from > SH_MAXPG) return Promise.resolve(null);
     var today = new Date().toISOString().slice(0, 10), pgs = [];
@@ -3775,13 +3788,79 @@
     })).then(function (rs) {
       var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
       if (!all.length) return null;
-      return tmRow(all, 'tv', all.length, true).then(function (l) { return { l: kidsFilter(l.map(lite)), end: from + SH_PG > Math.min(tp, SH_MAXPG) }; });
+      return pool(all.map(function (r) { return function () { return idleP().then(function () { return shortMap([r]); }); }; }), 2).then(function (ls) { var l = [].concat.apply([], ls); return { l: kidsFilter(l), end: from + SH_PG > Math.min(tp, SH_MAXPG) }; });
     });
+  }
+  // صفحة «⏱️ مسلسلات قصيرة» كاملة: تفحص TMDB (Miniseries، الأشهر) صفحة صفحة وانت بالصفحة، وتحفظ اللي لگته (tc:short2)،
+  // ويا فلاتر: الترتيب (الأشهر/الأحدث/الأقدم/أبجدي/IMDb) والسنة والصنف
+  var SHORT_MAXP = 40, SHORT_MAX = 700;
+  var OL_NAMES = { ar: 'عربي', en: 'إنگليزي', es: 'إسباني', ja: 'ياباني', ko: 'كوري', tr: 'تركي', fr: 'فرنسي', de: 'ألماني', it: 'إيطالي', zh: 'صيني', hi: 'هندي', pt: 'برتغالي', ru: 'روسي', da: 'دنماركي', sv: 'سويدي', no: 'نرويجي', nl: 'هولندي', pl: 'بولندي', th: 'تايلندي', fa: 'فارسي', he: 'عبري', cn: 'كانتوني', tl: 'فلبيني', id: 'إندونيسي', fi: 'فنلندي', is: 'آيسلندي', uk: 'أوكراني', cs: 'تشيكي', el: 'يوناني', hu: 'هنغاري' };
+  function shortState() {
+    var S = store('tc:short2');
+    if (!S || S.v !== 1) S = { v: 1, t: Date.now(), p: 0, tp: null, n: 0, tot: 0, items: [] };
+    if (Date.now() - S.t > 3 * 864e5) { S.t = Date.now(); S.p = 0; S.tp = null; S.n = 0; S.tot = 0; }   // كل 3 أيام نعيد الفحص (الجديد) ونخلي اللي لگيناه
+    return S;
+  }
+  function shortMap(results) {
+    return pool((results || []).map(function (r) { return function () {
+      return tmToCinemana(r, 'tv').then(function (x) { if (!x) return null; var o = lite(x); o._g = r.genre_ids || []; o._ol = r.original_language || ''; o._d = r.first_air_date || ''; o.series = true; if (!o.year && o._d) o.year = o._d.slice(0, 4); return o; }).catch(function () { return null; });
+    }; }), 3).then(function (l) { return l.filter(Boolean); });
+  }
+  function renderShort() {
+    var me = current, S = shortState(), have = {}, busy = false, done = false, gsel = store('lf:shortG') || '', lsel = store('lf:shortL') || '';
+    S.items.forEach(function (x) { have[x.nb] = 1; });
+    view.innerHTML = '<div class="page"><div class="page-title">⏱️ مسلسلات قصيرة</div><p class="hint" style="font-size:26px;color:#9fb0c2">مسلسلات حلقاتها قليلة (ميني سيريز)، والموجود منها بسينمانا بس.</p>' +
+      '<div class="chips" id="shL"></div><div class="chips" id="shG" style="margin-top:10px"></div><div class="fbar" id="lfB" style="margin-top:14px"></div><div class="hint st-cnt" id="shN" style="font-size:24px;color:#9fb0c2;margin:6px 0 16px"></div><div class="grid" id="g"></div><div class="tm-credit">البيانات من TMDB</div></div>';
+    var ok = function (it) { return (!gsel || (it._g || []).indexOf(+gsel) >= 0) && (!lsel || it._ol === lsel) && (!isKids() || kidsOk(it)); };
+    var f = store('lf:short') || { sort: 'new', year: '' }, rgT = 0;
+    var sorted = function (l) { return f.sort === 'new' && !f.year ? l.slice().sort(function (a, b) { return String(b._d || b.year || '') < String(a._d || a.year || '') ? -1 : 1; }) : lfApply(l, f); };
+    var shownHTML = function () { var l = sorted(S.items.filter(ok)); return l.length ? l.map(function (it) { return cardHTML(it); }).join('') : '<div class="msg grid-wait">' + (S.items.length ? 'ماكو شي بهالفلتر' + (done ? '' : ' (بعده يدور…)') : '⏳ جاي أدور على المسلسلات القصيرة…') + '</div>'; };
+    var counter = function () { var el = $('#shN'); if (el) el.textContent = 'موجود بسينمانا: ' + S.items.length + ' مسلسل · فحصت ' + S.n + (S.tot ? ' من أصل ' + S.tot : '') + (done ? ' ✓ خلص الفحص' : ' … يكمل وانت تتصفح'); };
+    var genres = function () {
+      var c = {}; S.items.forEach(function (x) { (x._g || []).forEach(function (g) { if (TM_GENRES[g]) c[g] = (c[g] || 0) + 1; }); });
+      var ks = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; });
+      $('#shG').innerHTML = '<button class="f chip' + (!gsel ? ' on' : '') + '" data-g="">كل الأصناف</button>' + ks.map(function (g) { return '<button class="f chip' + (String(gsel) === g ? ' on' : '') + '" data-g="' + g + '">' + esc(TM_GENRES[g]) + ' (' + c[g] + ')</button>'; }).join('');
+      $$('#shG .chip', view).forEach(function (b) { b.onclick = function () { gsel = b.getAttribute('data-g'); store('lf:shortG', gsel); genres(); draw(); focus($('#shG .chip.on', view)); }; });
+      // اللغة الأصلية (من TMDB)
+      var lc = {}; S.items.forEach(function (x) { if (x._ol) lc[x._ol] = (lc[x._ol] || 0) + 1; });
+      var lks = Object.keys(lc).sort(function (a, b) { return lc[b] - lc[a]; });
+      $('#shL').innerHTML = '<button class="f chip' + (!lsel ? ' on' : '') + '" data-l="">كل اللغات</button>' + lks.map(function (l) { return '<button class="f chip' + (lsel === l ? ' on' : '') + '" data-l="' + esc(l) + '">' + esc(OL_NAMES[l] || l) + ' (' + lc[l] + ')</button>'; }).join('');
+      $$('#shL .chip', view).forEach(function (b) { b.onclick = function () { lsel = b.getAttribute('data-l'); store('lf:shortL', lsel); genres(); draw(); focus($('#shL .chip.on', view)); }; });
+    };
+    var draw = function () { remember(S.items); regrid($('#g'), shownHTML()); counter(); };
+    var redraw = function () { if (!rgT) rgT = setTimeout(function () { rgT = 0; if (current === me && $('#g')) { draw(); if (!view.contains(document.activeElement) || !$('#shG').contains(document.activeElement) && !$('#shL').contains(document.activeElement)) genres(); } }, 1500); };
+    lfBind($('#lfB'), f, 'lf:short', 'new', draw);
+    var save = function () { if (S.items.length > SHORT_MAX) S.items = S.items.slice(0, SHORT_MAX); try { store('tc:short2', S); } catch (e) { /* */ } };
+    var step = function () {
+      if (current !== me || busy) return;
+      if (Date.now() - keyAt < 1200) { setTimeout(step, 900); return; }
+      var pg = S.p + 1;
+      if (S.items.length >= SHORT_MAX || pg > Math.min(SHORT_MAXP, S.tp == null ? 1 : S.tp)) { done = true; counter(); if (!S.items.length) $('#g').innerHTML = '<div class="msg">ما لگيت شي هسه</div>'; return; }
+      busy = true;
+      tmdb('discover/tv', { with_type: 2, sort_by: 'popularity.desc', 'vote_count.gte': 10, page: pg }, 3 * 864e5).then(function (d) {
+        if (S.tp == null) S.tot = d.total_results || 0;
+        S.tp = d.total_pages || 0; S.p = pg; S.n += (d.results || []).length;
+        return shortMap(d.results);
+      }).then(function (l) {
+        busy = false;
+        var nw = l.filter(function (x) { if (have[x.nb]) return false; have[x.nb] = 1; return true; });
+        S.items = S.items.concat(nw); save();
+        if (current !== me) return;
+        remember(nw); redraw(); counter();
+        setTimeout(step, 200);
+      }).catch(function () { busy = false; S.p = pg; if (current === me) setTimeout(step, 1500); });
+    };
+    // نبدي باللي بشريط الرئيسية (محفوظ) حتى الصفحة ما تبقى فارغة
+    var seed = (store('c:shortS') || {}).v || [];
+    seed.forEach(function (x) { if (!have[x.nb]) { have[x.nb] = 1; S.items.push(x); } });
+    genres(); draw(); focus($('#shG .chip', view)); step();
   }
   function shortRow(box, me) {
     if (!box || !tmOn()) return;
     var d = document.createElement('div'); box.appendChild(d);
     persisted('shortS', function () { return shortPages(1).then(function (r) { return r ? r.l : []; }); }, 6 * 3600e3).catch(function () { return []; }).then(function (l) {
+      var S = store('tc:short2');   // إذا فتحت الصفحة الكاملة قبل: الشريط ياخذ منها (الأحدث أولاً)
+      if (S && S.items && S.items.length > l.length) { var hv = {}; l.forEach(function (x) { hv[x.nb] = 1; }); l = l.concat(S.items.filter(function (x) { return !hv[x.nb]; }).sort(function (a, b) { return String(b._d || b.year || '') < String(a._d || a.year || '') ? -1 : 1; })); }
       if (current !== me || l.length < 4) return;
       remember(l);
       var seen, next, done;
@@ -3797,7 +3876,7 @@
           });
         })();
       };
-      whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML('⏱️ مسلسلات قصيرة (حلقات قليلة)', l.slice(0, 20), more); bindCards(d); });
+      whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML('⏱️ مسلسلات قصيرة (حلقات قليلة)', l.slice(0, 20), 'short'); bindCards(d); });
     });
   }
   function extraHomeRows(box, me) {
@@ -4442,7 +4521,7 @@
     var out = $('#diag'), line = function (x) { out.textContent += x + '\n'; };
     out.textContent = '🔎 فحص الأفلام المخفية\n';
     var seq = Promise.resolve();
-    ['الست', 'الجواهرجي', 'فيها ايه يعني'].forEach(function (t) {
+    (store('epsFail') ? [] : ['الست', 'الجواهرجي', 'فيها ايه يعني']).forEach(function (t) {
       [0, 1, 2].forEach(function (lv) {
         ['movies', 'series'].forEach(function (ty) {
           seq = seq.then(function () {
@@ -4454,6 +4533,29 @@
         });
       });
     });
+    var ef = store('epsFail');
+    if (ef && ef.nb) {
+      var id = ef.nb;
+      seq = seq.then(function () { line('— حلقات ' + ef.t + ' (' + id + '): ' + ef.e); });
+      ['videoSeason/id/' + id, 'videoSeason/id/' + id + '/level/0', 'videoSeason/id/' + id + '/level/1', 'allVideoInfo/id/' + id, 'videoEpisodes/id/' + id, 'episodes/id/' + id, 'seasons/id/' + id,
+        'relatedVideos/id/' + id + '/kind/2/level/0', 'transcoddedFiles/id/' + id].forEach(function (path) {
+        seq = seq.then(function () {
+          return xhr(host(API_PATH) + path).then(function (r) {
+            var t = typeof r === 'string' ? r : JSON.stringify(r), o = null; try { o = JSON.parse(t); } catch (e) { /* */ }
+            var x = Array.isArray(o) ? o[0] : o, info = x && typeof x === 'object' ? ' kind=' + x.kind + ' root=' + x.rootSeries + ' season=' + x.season + ' ep=' + x.episodeNummer + ' del=' + x.isDeleted + ' rate=' + x.filmRating : '';
+            line(path + ': OK ' + (Array.isArray(o) ? o.length + ' عنصر' : t.length + ' حرف') + info + ' ' + t.slice(0, 120).replace(/\s+/g, ' '));
+          }, function (e) { line(path + ': ✗ ' + e.message); });
+        });
+      });
+      [0, 1, 2].forEach(function (lv) {
+        seq = seq.then(function () {
+          return xhr(host(API_PATH) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: ef.t, staffTitle: '', year: '1900,2100', page: 0, type: 'series' })).then(function (r) {
+            var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
+            line('بحث «' + ef.t + '» مسلسلات level ' + lv + ': ' + l.length + (l.length ? ' — ' + l.slice(0, 3).map(function (o) { return (o.ar_title || o.en_title) + ' #' + o.nb + ' root=' + o.rootSeries; }).join(' ، ') : ''));
+          }, function (e) { line('بحث level ' + lv + ': ✗ ' + e.message); });
+        });
+      });
+    }
     seq.then(function () { line('خلص. صوّر الشاشة ودزها.'); focus($('[data-v="hid"]')); try { out.scrollIntoView({ block: 'end' }); } catch (e) { /* */ } });
   }
   function runDiag() {
