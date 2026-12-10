@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.2';
+  var VERSION = '2.9.3';
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -1553,7 +1553,14 @@
     // بعض الأعمال العربية الجديدة سيرفر سينمانا يرفض يعطي تفاصيلها (HTTP 400)، فنعرضها من المعلومات اللي عندنا
     api('allVideoInfo/id/' + nb).catch(function (e) {
       if (base && base.title) { base.detailsErr = e.message; return { __cache: true }; }
-      throw e;
+      // عمل مخفي/محظور (allVideoInfo يرفض) وما عدنا معلوماته: إذا ملفاته موجودة نفتحه ونشغله بدون معلومات
+      return api('transcoddedFiles/id/' + nb, 10 * 60e3).then(function (f) {
+        if (!asList(f).length) throw e;
+        var h = cwList(), o = null;
+        (Array.isArray(h) ? h : []).forEach(function (x) { if (x && String(x.nb) === String(nb)) o = x; });
+        base.title = (o && o.title) || ('عمل رقم ' + nb); base.img = base.img || (o && o.img) || ''; base.detailsErr = e.message;
+        return { __cache: true };
+      }, function () { throw e; });
     }).then(function (d) {
       if (current !== me) return;
       var raw = d && d.__cache ? null : (Array.isArray(d) ? d[0] : d);
@@ -1655,20 +1662,31 @@
   }
   // الحلقات: videoSeason/id/<رقم المسلسل>. إذا فشل (مثل «عنبر الموت»: HTTP 400) أو رجع فارغ،
   // نشوف allVideoInfo: إذا الرقم حلقة نجرب رقم المسلسل الأصلي (rootSeries)، وإذا ماكو نعرض العمل نفسه كحلقة وحدة
-  function seasonList(root) {
+  // آخر حل (2.9.3): إذا حتى allVideoInfo يرجع 400 (مثل «عنبر الموت» 3161897) بس transcoddedFiles يشتغل،
+  // نعرض العمل نفسه كحلقة وحدة ويشتغل مباشرة من ملفاته
+  function seasonList(root, show) {
     var vs = function (id) { return api('videoSeason/id/' + id).then(function (d) { var l = asList(d); if (!l.length) throw new Error('empty'); return { root: String(id), list: l }; }); };
     return vs(root).catch(function (e0) {
+      var files = function () {
+        return api('transcoddedFiles/id/' + root, 10 * 60e3).then(function (f) {
+          if (!asList(f).length) throw e0;
+          var src = (show && show.raw) || {}, o = {}; for (var k in src) o[k] = src[k];
+          if (!o.ar_title && !o.en_title && show) o.ar_title = show.title;
+          o.nb = String(root); o.season = +o.season ? o.season : 1; o.episodeNummer = +o.episodeNummer ? o.episodeNummer : 1;
+          return { root: String(root), list: [o], single: true };
+        }, function () { throw e0; });
+      };
       return api('allVideoInfo/id/' + root).then(function (d) {
         var r = (Array.isArray(d) ? d[0] : d) || {}, rs = r.rootSeries && r.rootSeries !== '0' ? String(r.rootSeries) : '';
-        var self = function () { if (r.nb || r.id) return { root: String(root), list: [r] }; throw e0; };
+        var self = function () { if (r.nb || r.id) return { root: String(root), list: [r] }; return files(); };
         return rs && rs !== String(root) ? vs(rs).catch(self) : self();
-      });
+      }, files);
     });
   }
   function loadSeasons(show, me) {
     var root = show.root || show.nb;
     $('#eps').innerHTML = '<div class="hint" style="font-size:26px;color:#9fb0c2">جاري تحميل الحلقات…</div>';
-    seasonList(root).then(function (d) {
+    seasonList(root, show).then(function (d) {
       if (current !== me) return;
       if (d && d.root && d.root !== root) { root = d.root; show.root = root; }
       var eps = asList(d && d.list).map(function (o) { return norm(o); }).filter(function (e) { return e.nb; });
