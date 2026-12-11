@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.1';
+  var VERSION = '2.10.2';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -123,6 +123,14 @@
     return p;
   }
   var memN = 0;
+  // 2.10.2: طلب لسيرفر معيّن (.com أو .cc) بدون تبديل: البحث يسأل الثنين (المخفي ممكن يطلع بواحد بس)
+  function apiAt(path, t, ttl) {
+    var k = t + '|' + path, hit = MEM[k];
+    if (hit && (!ttl || Date.now() - hit.t < ttl)) return hit.p;
+    var p = fetchJSON(host(API_PATH + path, t));
+    MEM[k] = { t: Date.now(), p: p }; p.catch(function () { delete MEM[k]; });
+    return p;
+  }
   // كاش دائمي للصفحة الرئيسية: تفتح فوراً من آخر مرة، وتتحدث بالخلفية
   function persisted(key, loader, maxAge) {
     var c = store('c:' + key);
@@ -1512,8 +1520,8 @@
   function runSearch(st) {
     var types = st.type ? [st.type] : ['movies', 'series'];
     var nq = normAr(st.q);
-    var srch = function (lv, q, staff, pg, type) {
-      return api('AdvancedSearch?' + qs({ level: lv, videoTitle: staff ? '' : q, staffTitle: staff ? q : '', year: '1900,2100', page: pg, type: type }), 10 * 60e3)
+    var srch = function (lv, q, staff, pg, type, yr) {
+      return api('AdvancedSearch?' + qs({ level: lv, videoTitle: staff ? '' : q, staffTitle: staff ? q : '', year: yr || '1900,2100', page: pg, type: type }), 10 * 60e3)
         .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; });
     };
     // العنوان فيه نص البحث كامل (بعد توحيد أ/ا ة/ه ى/ي والمسافات)
@@ -1522,6 +1530,19 @@
       var reqs = [srch(0, st.q, false, 0, type), srch(0, st.q, false, 1, type), srch(0, st.q, true, 0, type)];
       // 2.9.4: الأعمال اللي ما تطلع بمستوى 0 (مخفية بالتطبيق الرسمي) نجربها بمستوى 1 هم (مو للأطفال)
       if (!isKids()) reqs.push(srch(1, st.q, false, 0, type));
+      // 2.10.2: «الست» و«الجواهرجي» (2025) ما يطلعن ببحث كل السنين، بس شريط العربي يلگاهن بنفس الاسم ويا سنة قريبة.
+      // فنبحث هم بآخر 3 سنين (المستويين)، طلبين زيادة بس
+      var Y = Math.max(new Date().getFullYear(), 2026), ry = (Y - 3) + ',' + (Y + 1);
+      reqs.push(srch(0, st.q, false, 0, type, ry));
+      if (!isKids()) reqs.push(srch(1, st.q, false, 0, type, ry));
+      // 2.10.2: البارحة التلفزيون (سيرفر .com) چان يلگى «الست» و«الجواهرجي» و«7 dogs» و«عنبر الموت»، والتاب اليوم على .cc ما يلگاهن بأي مستوى
+      // والكود نفسه. فنسأل السيرفر الثاني هم (أول صفحة، المستويين، كل السنين وآخر 3)، والفاشل يرجع فارغ
+      var ot = otherTld(tld()), srchO = function (lv, yr) {
+        return apiAt('AdvancedSearch?' + qs({ level: lv, videoTitle: st.q, staffTitle: '', year: yr || '1900,2100', page: 0, type: type }), ot, 10 * 60e3)
+          .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; });
+      };
+      reqs.push(srchO(0), srchO(0, ry));
+      if (!isKids()) reqs.push(srchO(1), srchO(1, ry));
       return Promise.all(reqs).then(function (r) {
         var all = [].concat.apply([], r);
         // 2.10.0: الاسم كلمات شائعة («عنبر الموت») فسينمانا ترجع عشرات تشابهه والعمل نفسه (المخفي غالباً) يطلع بصفحات بعدين.
@@ -1533,11 +1554,25 @@
       });
     };
     if (st.q && st.q.trim().length > 1) store('lastQ', st.q.trim());
-    return Promise.all(types.map(byType)).then(function (r) {
-      var seen = {}, out = [];
+    // 2.10.2: بعض الأعمال اسمها بسينمانا غير اللي تكتبه (فلم «الست» 2025 ما يطلع ببحث «الست» بأي مستوى، بس شريط العربي يلگاه باسمه الإنگليزي).
+    // فنسأل TMDB (بالإنگليزي حتى ناخذ الاسمين) عن الأعمال اللي اسمها نفس البحث بالضبط، ونطابقها ويا سينمانا مثل الشريط (ويا level 1)
+    var tq = tmNormT(st.q), tmEx = tmOn() && tq.length > 1 ? tmdb('search/multi', { query: st.q.trim(), include_adult: false }, 864e5).then(function (d) {
+      var l = (d.results || []).filter(function (x) {
+        return (x.media_type === 'movie' || x.media_type === 'tv') && (!st.type || (st.type === 'series') === (x.media_type === 'tv')) &&
+          [x.title, x.original_title, x.name, x.original_name].some(function (t) { return t && tmNormT(t) === tq; });
+      }).slice(0, 3);
+      return pool(l.map(function (r) { return function () { return tmToCinemana(r, r.media_type, true).catch(function () { return null; }); }; }), 3);
+    }).then(function (l) { return l.filter(Boolean); }).catch(function () { return []; }) : Promise.resolve([]);
+    return Promise.all([Promise.all(types.map(byType)), tmEx]).then(function (rr) {
+      var r = rr[0], seen = {}, out = [];
+      rr[1].forEach(function (it) { if (!seen[it.nb]) { seen[it.nb] = 1; out.push(it); } });
       r.forEach(function (l) { l.forEach(function (it) { if (!seen[it.nb]) { seen[it.nb] = 1; out.push(it); } }); });
       // اللي اسمه بيه نص البحث كامل يطلع أول (بنفس ترتيبه)، حتى العمل المقصود ما يضيع بين المشابهات
-      var ex = out.filter(exact); if (ex.length && ex.length < out.length) out = ex.concat(out.filter(function (x) { return !exact(x); }));
+      var tmF = {}; rr[1].forEach(function (it) { tmF[it.nb] = 1; });
+      // الترتيب: الاسم نفسه بالضبط، بعدين اللي لگاه TMDB، بعدين اللي اسمه بيه نص البحث، بعدين الباقي (وكل وحدة بنفس ترتيبها)
+      var same = function (x) { return nq.length > 1 && [x.title, x.en, x.raw && x.raw.ar_title, x.raw && x.raw.en_title].some(function (t) { return t && normAr(t).replace(/[\u0640\u064B-\u065F]/g, '') === nq; }); };
+      var tier = function (x) { return same(x) ? 0 : tmF[x.nb] ? 1 : exact(x) ? 2 : 3; };
+      out = out.map(function (x, i) { return { x: x, i: i, t: tier(x) }; }).sort(function (a, b) { return a.t - b.t || a.i - b.i; }).map(function (o) { return o.x; });
       if (out.length >= 4 || !tmOn() || st.q.trim().length < 3) return kidsFilter(out);
       // نتائج قليلة: نسأل TMDB (يفهم العناوين العربية والإنكليزية) ونرجع للموجود بسينمانا
       return tmdb('search/multi', { query: st.q, language: 'ar', include_adult: false }, 864e5).then(function (d) {
@@ -2701,7 +2736,7 @@
     return fresh();
   }
   function uniq(a) { var s = {}; return a.filter(function (x) { if (x == null || s[x]) return false; s[x] = 1; return true; }); }
-  function tmNormT(s) { return String(s || '').toLowerCase().replace(/&/g, 'and').replace(/^(the|a|an)\s+/, '').replace(/[^a-z0-9ء-ي]+/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي'); }
+  function tmNormT(s) { return String(s || '').replace(/[\u0640\u064B-\u065F]/g, '').toLowerCase().replace(/&/g, 'and').replace(/^(the|a|an)\s+/, '').replace(/[^a-z0-9ء-ي]+/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي'); }
   function tmYear(r) { return +(String((r && (r.release_date || r.first_air_date)) || '').slice(0, 4)) || 0; }
   var TM_GENRES = { 28: 'أكشن', 12: 'مغامرة', 16: 'رسوم متحركة', 35: 'كوميدي', 80: 'جريمة', 99: 'وثائقي', 18: 'دراما', 10751: 'عائلي', 14: 'فانتازيا',
     36: 'تاريخي', 27: 'رعب', 10402: 'موسيقي', 9648: 'غموض', 10749: 'رومانسي', 878: 'خيال علمي', 53: 'إثارة', 10752: 'حربي', 37: 'غربي',
@@ -4648,6 +4683,17 @@
         line('البحث بالتطبيق يطلّع ' + l.length + ': ' + l.slice(0, 8).map(function (x) { return x.title + ' ' + (x.year || '') + ' #' + x.nb; }).join(' ، '));
       }, function (e) { line('البحث بالتطبيق: ✗ ' + e.message); });
     });
+    if (lq) ['com', 'cc'].forEach(function (t) { [['1900,2100', 'كل السنين'], [(Math.max(new Date().getFullYear(), 2026) - 3) + ',' + (Math.max(new Date().getFullYear(), 2026) + 1), 'آخر 3 سنين']].forEach(function (yy) { [0, 1].forEach(function (lv) {
+      ['movies', 'series'].forEach(function (ty) {
+        seq = seq.then(function () {
+          return xhr(host(API_PATH, t) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: lq, staffTitle: '', year: yy[0], page: 0, type: ty })).then(function (r) {
+            var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
+            var eq = l.filter(function (o) { return [o.ar_title, o.en_title].some(function (x) { return x && normAr(x) === nq; }); });
+            line('.' + t + ' ' + yy[1] + ' level ' + lv + ' ' + (ty === 'movies' ? 'أفلام' : 'مسلسلات') + ': ' + l.length + (eq.length ? ' ✓ الاسم بالضبط: ' + eq.map(function (o) { return (o.ar_title || o.en_title) + ' ' + (o.year || '') + ' #' + o.nb; }).join(' ، ') : ' ✗ ماكو الاسم بالضبط'));
+          }, function (e) { line('.' + t + ' ' + yy[1] + ' level ' + lv + ' ' + ty + ': ✗ ' + e.message); });
+        });
+      });
+    }); }); });
     if (lq) [0, 1, 2].forEach(function (lv) {
       ['movies', 'series'].forEach(function (ty) {
         seq = seq.then(function () {
