@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.9';
+  var VERSION = '2.10.0';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -1511,22 +1511,33 @@
   }
   function runSearch(st) {
     var types = st.type ? [st.type] : ['movies', 'series'];
-    var reqs = [];
-    types.forEach(function (type) {
-      [0, 1].forEach(function (pg) {
-        reqs.push(api('AdvancedSearch?' + qs({ level: 0, videoTitle: st.q, staffTitle: '', year: '1900,2100', page: pg, type: type }), 10 * 60e3)
-          .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; }));
-      });
-      reqs.push(api('AdvancedSearch?' + qs({ level: 0, videoTitle: '', staffTitle: st.q, year: '1900,2100', page: 0, type: type }), 10 * 60e3)
-        .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; }));
+    var nq = normAr(st.q);
+    var srch = function (lv, q, staff, pg, type) {
+      return api('AdvancedSearch?' + qs({ level: lv, videoTitle: staff ? '' : q, staffTitle: staff ? q : '', year: '1900,2100', page: pg, type: type }), 10 * 60e3)
+        .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; });
+    };
+    // العنوان فيه نص البحث كامل (بعد توحيد أ/ا ة/ه ى/ي والمسافات)
+    var exact = function (it) { return nq.length > 1 && [it.title, it.en, it.raw && it.raw.other_title, it.raw && it.raw.ar_title, it.raw && it.raw.en_title].some(function (t) { return t && normAr(t).indexOf(nq) >= 0; }); };
+    var byType = function (type) {
+      var reqs = [srch(0, st.q, false, 0, type), srch(0, st.q, false, 1, type), srch(0, st.q, true, 0, type)];
       // 2.9.4: الأعمال اللي ما تطلع بمستوى 0 (مخفية بالتطبيق الرسمي) نجربها بمستوى 1 هم (مو للأطفال)
-      if (!isKids()) reqs.push(api('AdvancedSearch?' + qs({ level: 1, videoTitle: st.q, staffTitle: '', year: '1900,2100', page: 0, type: type }), 10 * 60e3)
-        .then(function (d) { return mapList(d, type === 'series'); }).catch(function () { return []; }));
-    });
+      if (!isKids()) reqs.push(srch(1, st.q, false, 0, type));
+      return Promise.all(reqs).then(function (r) {
+        var all = [].concat.apply([], r);
+        // 2.10.0: الاسم كلمات شائعة («عنبر الموت») فسينمانا ترجع عشرات تشابهه والعمل نفسه (المخفي غالباً) يطلع بصفحات بعدين.
+        // إذا ماكو عنوان بيه نص البحث كامل والصفحات مليانة، نكمّل صفحات أكثر (بس هالحالة، حتى ما يثقل البحث العادي)
+        if (all.some(exact) || r[1].length < 10) return all;
+        var more = [srch(0, st.q, false, 2, type), srch(0, st.q, false, 3, type), srch(0, st.q, false, 4, type)];
+        if (!isKids()) more.push(srch(1, st.q, false, 1, type), srch(1, st.q, false, 2, type));
+        return Promise.all(more).then(function (m) { return all.concat([].concat.apply([], m)); });
+      });
+    };
     if (st.q && st.q.trim().length > 1) store('lastQ', st.q.trim());
-    return Promise.all(reqs).then(function (r) {
+    return Promise.all(types.map(byType)).then(function (r) {
       var seen = {}, out = [];
       r.forEach(function (l) { l.forEach(function (it) { if (!seen[it.nb]) { seen[it.nb] = 1; out.push(it); } }); });
+      // اللي اسمه بيه نص البحث كامل يطلع أول (بنفس ترتيبه)، حتى العمل المقصود ما يضيع بين المشابهات
+      var ex = out.filter(exact); if (ex.length && ex.length < out.length) out = ex.concat(out.filter(function (x) { return !exact(x); }));
       if (out.length >= 4 || !tmOn() || st.q.trim().length < 3) return kidsFilter(out);
       // نتائج قليلة: نسأل TMDB (يفهم العناوين العربية والإنكليزية) ونرجع للموجود بسينمانا
       return tmdb('search/multi', { query: st.q, language: 'ar', include_adult: false }, 864e5).then(function (d) {
@@ -2767,7 +2778,14 @@
 
   /* ---- العكس: عمل من TMDB ← نفس العمل بسينمانا (بالاسم + السنة) ---- */
   var TMC = null, tmcSaveT = 0, tmcPend = {};
-  function tmCin() { if (!TMC) TMC = store('tmCin') || {}; return TMC; }
+  function tmCin() {
+    if (!TMC) {
+      TMC = store('tmCin') || {};
+      // 2.10.0: مرة وحدة: نمسح «ما موجود» القديمة (بعضها انحفظ من طلب فاشل) حتى ينعاد البحث عنها
+      if (!store('tmcFix1')) { Object.keys(TMC).forEach(function (k) { if (TMC[k] && !TMC[k].it) delete TMC[k]; }); store('tmcFix1', 1); tmcSave(); }
+    }
+    return TMC;
+  }
   function tmcSave() {
     clearTimeout(tmcSaveT);
     tmcSaveT = setTimeout(function () {
@@ -2786,12 +2804,12 @@
     var y = tmYear(r), series = kind === 'tv';
     var titles = uniq([r.original_title || r.original_name, r.title || r.name, r.en].filter(Boolean));
     titles.sort(function (a, b) { return (/[؀-ۿ]/.test(a) ? 1 : 0) - (/[؀-ۿ]/.test(b) ? 1 : 0); });
-    var nts = titles.map(tmNormT);
+    var nts = titles.map(tmNormT), err = 0;
     var tryT = function (i) {
       if (i >= titles.length || i > 2) return Promise.resolve(null);
       var q = titles[i].replace(/[:\-–—].*$/, '').trim() || titles[i];
       return api('AdvancedSearch?' + qs({ level: 0, videoTitle: q, staffTitle: '', year: y ? (y - 1) + ',' + (y + 1) : '1900,2100', page: 0, type: series ? 'series' : 'movies' }), 6 * 3600e3)
-        .then(function (d) { return mapList(d, series); }).catch(function () { return []; }).then(function (l) {
+        .then(function (d) { return mapList(d, series); }).catch(function () { err++; return []; }).then(function (l) {
           var hit = l.filter(function (x) {
             if (y && x.year && Math.abs(+x.year - y) > 1) return false;
             var ns = [tmNormT(x.en), tmNormT(x.title), tmNormT(x.raw && x.raw.other_title)];
@@ -2801,6 +2819,8 @@
         });
     };
     var p = tryT(0).then(function (x) {
+      // 2.10.0: إذا طلب البحث فشل (نت مقطوع، الآيفون سكّر التطبيق بالخلفية) لا نحفظ «ما موجود» 5 أيام: چان الفلم يختفي من الأشرطة
+      if (!x && err) return null;
       tmCin()[key] = { it: x ? lite(x) : null, at: Date.now() }; tmcSave();
       if (x) tmMatches()[x.root || x.nb] = tmMatches()[x.root || x.nb] || { id: r.id, t: kind, ol: r.original_language || '', g: r.genre_ids || [], c: r.origin_country || [], v: Math.round((r.vote_average || 0) * 10) / 10, n: r.vote_count || 0, col: 0, at: Date.now(), lite: 1 };
       return x;
@@ -4619,13 +4639,28 @@
     // 2.9.4: يفحص آخر شي دورت عليه بالبحث (مثلاً «برشامة»)، وكل نتيجة نشوف ملفاتها تشتغل لو لا
     var lq = store('lastQ');
     line(lq ? 'يفحص آخر بحث: «' + lq + '»' : 'ماكو بحث سابق: دور على الاسم بصفحة البحث أول، وارجع هنا');
+    line('السيرفر: .' + tld() + ' · TMDB: ' + (tmOn() ? 'شغّال' : 'مطفي (الأشرطة العربية ما تجيب المخفي)'));
+    var nq = lq ? normAr(lq) : '', hasQ = function (o) { return nq && [o.ar_title, o.en_title, o.other_title].some(function (t) { return t && normAr(t).indexOf(nq) >= 0; }); };
+    // 2.10.0: نفس بحث التطبيق: شنو يطلع للمستخدم أول 8
+    if (lq) seq = seq.then(function () {
+      return runSearch({ q: lq, type: '' }).then(function (l) {
+        line('البحث بالتطبيق يطلّع ' + l.length + ': ' + l.slice(0, 8).map(function (x) { return x.title + ' ' + (x.year || '') + ' #' + x.nb; }).join(' ، '));
+      }, function (e) { line('البحث بالتطبيق: ✗ ' + e.message); });
+    });
     if (lq) [0, 1, 2].forEach(function (lv) {
       ['movies', 'series'].forEach(function (ty) {
         seq = seq.then(function () {
-          return xhr(host(API_PATH) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: lq, staffTitle: '', year: '1900,2100', page: 0, type: ty })).then(function (r) {
-            var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ }
-            line('«' + lq + '» level ' + lv + ' ' + (ty === 'movies' ? 'أفلام' : 'مسلسلات') + ': ' + l.length + (l.length ? ' — ' + l.slice(0, 4).map(function (o) { return (o.ar_title || o.en_title) + ' ' + (o.year || '') + ' #' + o.nb; }).join(' ، ') : ''));
-            l.slice(0, 3).forEach(function (o) { lqIds[o.nb] = (o.ar_title || o.en_title) + (lv ? ' (level ' + lv + ')' : ''); });
+          // 3 صفحات: العمل المقصود ممكن يكون بعد عشرات المشابهات
+          return Promise.all([0, 1, 2].map(function (pg) {
+            return xhr(host(API_PATH) + 'AdvancedSearch?' + qs({ level: lv, videoTitle: lq, staffTitle: '', year: '1900,2100', page: pg, type: ty })).then(function (r) {
+              var l = []; try { l = asList(typeof r === 'string' ? JSON.parse(r) : r); } catch (e) { /* */ } return l;
+            });
+          })).then(function (ps) {
+            var l = [].concat.apply([], ps), ex = l.filter(hasQ);
+            line('«' + lq + '» level ' + lv + ' ' + (ty === 'movies' ? 'أفلام' : 'مسلسلات') + ': ' + l.length + ' (' + ps.map(function (x) { return x.length; }).join('+') + ')' +
+              (ex.length ? ' — بالاسم نفسه: ' + ex.slice(0, 5).map(function (o) { return (o.ar_title || o.en_title) + ' ' + (o.year || '') + ' #' + o.nb + ' ص' + (ps[0].indexOf(o) >= 0 ? 1 : ps[1].indexOf(o) >= 0 ? 2 : 3); }).join(' ، ') : ' — ماكو عنوان بيه الاسم كامل') +
+              (l.length ? ' | أولهم: ' + l.slice(0, 3).map(function (o) { return (o.ar_title || o.en_title) + ' #' + o.nb; }).join(' ، ') : ''));
+            (ex.length ? ex : l).slice(0, 3).forEach(function (o) { lqIds[o.nb] = (o.ar_title || o.en_title) + (lv ? ' (level ' + lv + ')' : ''); });
           }, function (e) { line('level ' + lv + ' ' + ty + ': ✗ ' + e.message); });
         });
       });
@@ -4742,7 +4777,7 @@
   function sendDiag(title, txt) {
     txt = String(txt || '').trim();
     if (!txt) { toast('سوّي فحص أول (اختار واحد من الأزرار) وبعدين ابعثه', 3500); return; }
-    if (!window.__report || !window.__sentryOn || !window.__sentryOn()) { toast('Sentry مو مضبوط بهذا الجهاز. صوّر الشاشة بدالها', 4000); return; }
+    if (!window.__report || !window.__sentryOn || !window.__sentryOn()) { toast(window.__webSetup ? 'Sentry مو مفعّل بهذا الجهاز: الإعدادات ← «🐞 تفعيل Sentry» والصق الرمز' : 'Sentry مو مضبوط بهذا الجهاز. صوّر الشاشة بدالها', 5000); return; }
     window.__report('📤 ' + title + ' — ' + deviceName() + ' — ' + VERSION + '\n\n' + txt.slice(0, 7800), { kind: 'diag', title: title }, 'info');
     toast('انبعث لـ Sentry ✅ گول لـ Claude «شوف آخر تشخيص»', 4000);
   }

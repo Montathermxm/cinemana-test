@@ -7,6 +7,12 @@
   // ---- المفاتيح: من رابط الإعداد (#k=…) أو من رمز يلصقه المستخدم، وتنحفظ بالجهاز ----
   function saveCode(code) {
     var raw = String(code).trim();
+    // DSN مال Sentry ملصوق مباشرة
+    var dm = raw.match(/https:\/\/[0-9a-f]+@[A-Za-z0-9.-]+\.sentry\.io\/\d+/);
+    if (dm) { localStorage.setItem('sentryDsn', JSON.stringify(dm[0])); return true; }
+    // رابط الإعداد كامل (…#k=الرمز) ملصوق: ناخذ الرمز بس
+    var km = raw.match(/[#&?]k=([A-Za-z0-9+\/=_-]+)/);
+    if (km) raw = km[1];
     // رابط الوسيط مباشرة (https://….workers.dev) → ينحفظ كوسيط ترجمة
     var u = raw.match(/https:\/\/[A-Za-z0-9.-]+\.workers\.dev/);
     if (u) { localStorage.setItem('osProxy', JSON.stringify(u[0])); return true; }
@@ -216,6 +222,17 @@
       });
       var p = document.createElement('div'); p.className = 'chips'; p.innerHTML = '<button class="f chip" id="webKeyBtn">🔑 إعداد / تغيير المفاتيح</button>';
       st.insertBefore(p, st.querySelector('h2')); p.querySelector('button').onclick = window.__webSetup;
+      // تطبيق الشاشة الرئيسية بالآيفون إله تخزين منفصل عن سفاري، فرابط التفعيل بسفاري ما يوصله: نلصق الرمز من هنا
+      var on = false; try { on = !!JSON.parse(localStorage.getItem('sentryDsn') || 'null'); } catch (e) { /* */ }
+      var sb = document.createElement('button'); sb.className = 'f chip'; sb.id = 'webSentryBtn';
+      sb.textContent = on ? '🐞 Sentry: مفعّل ✅' : '🐞 تفعيل Sentry (الصق الرمز)';
+      sb.onclick = function () {
+        var c = prompt('الصق رمز Sentry أو رابط التفعيل كامل');
+        if (!c) return;
+        if (saveCode(c) && localStorage.getItem('sentryDsn')) { sb.textContent = '🐞 Sentry: مفعّل ✅'; alert('تم ✅ Sentry صار مفعّل بهذا الجهاز'); }
+        else alert('الرمز مو صحيح');
+      };
+      p.appendChild(sb);
     };
     new MutationObserver(hideLg).observe(document.getElementById('view'), { childList: true });
   });
