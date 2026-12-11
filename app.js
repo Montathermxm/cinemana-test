@@ -132,7 +132,8 @@
   }
   function slim(it) { var o = {}; for (var k in it) if (k !== 'raw') o[k] = it[k]; o.desc = (o.desc || '').slice(0, 400); return o; }
   function imgErr(img) {
-    if (img.dataset.alt) { img.style.visibility = 'hidden'; return; }
+    // الصورة الصغيرة خربانة بالسيرفرين: نجرب الصورة الكاملة قبل ما نخفيها (لا يطلع كرت فارغ)
+    if (img.dataset.alt) { var f = img.getAttribute('data-full'); if (f && !img.dataset.fb) { img.dataset.fb = 1; img.removeAttribute('data-alt'); img.src = host(f); return; } img.style.visibility = 'hidden'; return; }
     img.dataset.alt = 1;
     var m = img.src.match(/\.shabakaty\.(com|cc)/i);
     if (m) img.src = host(img.src, otherTld(m[1].toLowerCase())); else img.style.visibility = 'hidden';
@@ -498,7 +499,7 @@
       (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + tmBadge(tmRec(it));
     var ne = newEps()[it.nb];
     return '<button class="f card" data-nb="' + esc(it.nb) + '" data-series="' + (it.series ? 1 : 0) + '">' +
-      '<div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(it.thumb || it.img)) + '" onerror="__imgErr(this)">' +
+      '<div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(it.thumb || it.img)) + '"' + (it.thumb && it.img && it.thumb !== it.img ? ' data-full="' + esc(it.img) + '"' : '') + ' onerror="__imgErr(this)">' +
       (it.series ? '<span class="badge">مسلسل</span>' : '') + (ne ? '<span class="newb">🔔 ' + ne.n + ' جديد</span>' : '') + (extra || '') + '</div>' +
       '<div class="t">' + esc(it.title) + '</div><div class="m">' + meta + '</div></button>';
   }
@@ -745,7 +746,7 @@
   }
   // تابع المشاهدة القديم محفوظ بالصورة الكاملة بس: نجيب الصورة الصغيرة لكل واحد بالخلفية (وحدة وحدة، وقت ما تضغط)
   function cwThumbs(me) {
-    var todo = cwList().filter(function (x) { return !x.thumb && !x.noThumb; }).slice(0, 24), k = 0;
+    var todo = cwList().filter(function (x) { return (!x.thumb && !x.noThumb) || !x.img; }).slice(0, 24), k = 0;
     if (!todo.length) return;
     function next() {
       if (current !== me || k >= todo.length) return;
@@ -753,7 +754,9 @@
       var x = todo[k++];
       api('allVideoInfo/id/' + x.nb, 60 * 60e3).then(function (r) {
         var o = norm(Array.isArray(r) ? r[0] : r), th = o && o.thumb && o.thumb !== o.img ? o.thumb : '';
-        var l = cwList(); l.forEach(function (y) { if (y.nb === x.nb) { if (th) y.thumb = th; else y.noThumb = 1; } }); store('cw', l);
+        var l = cwList(); l.forEach(function (y) { if (y.nb === x.nb) { if (th) y.thumb = th; else y.noThumb = 1; if (!y.img && o && o.img) y.img = o.img; } }); store('cw', l);
+        // كرت انحفظ بلا صورة: نحط الصورة بمكانه هسه بدون ما ننتظر فتحة الصفحة الجاية
+        if (o && (th || o.img)) $$('.card[data-nb="' + x.nb + '"] .poster img', view).forEach(function (im) { if (!im.getAttribute('src') || im.style.visibility === 'hidden') { im.style.visibility = ''; im.removeAttribute('data-alt'); im.src = host(th || o.img); } });
       }).catch(function () {}).then(function () { setTimeout(next, 1500); });
     }
     setTimeout(next, 4000);
