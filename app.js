@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.4';
+  var VERSION = '2.10.5';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -141,12 +141,30 @@
   function slim(it) { var o = {}; for (var k in it) if (k !== 'raw') o[k] = it[k]; o.desc = (o.desc || '').slice(0, 400); return o; }
   function imgErr(img) {
     // الصورة الصغيرة خربانة بالسيرفرين: نجرب الصورة الكاملة قبل ما نخفيها (لا يطلع كرت فارغ)
-    if (img.dataset.alt) { var f = img.getAttribute('data-full'); if (f && !img.dataset.fb) { img.dataset.fb = 1; img.removeAttribute('data-alt'); img.src = host(f); return; } img.style.visibility = 'hidden'; return; }
+    if (img.dataset.alt) { var f = img.getAttribute('data-full'); if (f && !img.dataset.fb) { img.dataset.fb = 1; img.removeAttribute('data-alt'); img.src = host(f); return; } if (!img.dataset.tp && tmPosterFix(img)) return; img.style.visibility = 'hidden'; return; }
     img.dataset.alt = 1;
     var m = img.src.match(/\.shabakaty\.(com|cc)/i);
-    if (m) img.src = host(img.src, otherTld(m[1].toLowerCase())); else img.style.visibility = 'hidden';
+    if (m) img.src = host(img.src, otherTld(m[1].toLowerCase())); else if (img.dataset.tp || !tmPosterFix(img)) img.style.visibility = 'hidden';
   }
   window.__imgErr = imgErr;
+  // 2.10.5: صورة سينمانا خربانة بالسيرفرين (يصير ويا بعض الأعمال الجديدة/المخفية): ناخذ البوستر من TMDB بدل كرت فارغ
+  var tmPosterC = {};
+  function tmPosterFix(img) {
+    var card = img.closest && img.closest('[data-nb]'), nb = card && card.getAttribute('data-nb'), it = nb && (cache[nb] || { nb: nb });
+    if (!it || !tmOn()) return false;
+    img.dataset.tp = 1; img.style.visibility = 'hidden';
+    var p = tmPosterC[nb] || (tmPosterC[nb] = (tmRec(it) ? Promise.resolve(tmRec(it)) : (it.title ? tmMatchItem(it) : Promise.resolve(null))).then(function () {
+      var r = tmRec(it); if (!r || !r.id) return '';
+      return tmdb((r.t === 'tv' ? 'tv/' : 'movie/') + r.id, {}, 7 * 864e5).then(function (d) { return d && d.poster_path ? tmImg(d.poster_path, 'w342') : ''; });
+    }).catch(function () { return ''; }));
+    p.then(function (u) {
+      if (!u) return;
+      img.onerror = null; img.src = u; img.style.visibility = '';
+      // تابع المشاهدة: نحفظ الصورة حتى ما نعيد كل مرة
+      var l = cwList(), ch = false; l.forEach(function (y) { if (y.nb === nb && y.img !== u) { y.img = u; y.thumb = u; ch = true; } }); if (ch) store('cw', l);
+    });
+    return true;
+  }
 
   function asList(d) {
     if (Array.isArray(d)) return d;
@@ -507,7 +525,7 @@
       (it.stars ? '<span class="imdb"><b>IMDb</b>' + esc(it.stars) + '</span>' : '') + tmBadge(tmRec(it));
     var ne = newEps()[it.nb];
     return '<button class="f card" data-nb="' + esc(it.nb) + '" data-series="' + (it.series ? 1 : 0) + '">' +
-      '<div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(it.thumb || it.img)) + '"' + (it.thumb && it.img && it.thumb !== it.img ? ' data-full="' + esc(it.img) + '"' : '') + ' onerror="__imgErr(this)">' +
+      '<div class="poster"><img loading="lazy" decoding="async" src="' + esc(host(it.thumb || it.img) || 'data:,x') + '"' + (it.thumb && it.img && it.thumb !== it.img ? ' data-full="' + esc(it.img) + '"' : '') + ' onerror="__imgErr(this)">' +
       (it.series ? '<span class="badge">مسلسل</span>' : '') + (ne ? '<span class="newb">🔔 ' + ne.n + ' جديد</span>' : '') + (extra || '') + '</div>' +
       '<div class="t">' + esc(it.title) + '</div><div class="m">' + meta + '</div></button>';
   }
