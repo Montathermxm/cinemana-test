@@ -549,119 +549,88 @@ html, body { background: #0d0f14; }
    app.js (seasonLook) يحط class ssn-XXX على <html> حسب التاريخ ويشيله من يخلص الموسم.
    كل موسم: ألوان + رسمة SVG ثابتة وحدة بزاوية الإعلان (::before)، شكلها مجسّم بالتدرجات. بلا حركة، بلا filter، بلا طلبات نت. */
 /* 🌙 رمضان: ليلي وفوانيس وهلال */
-.ssn-ramadan .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-ramadan.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-ramadan .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
+.ssn-ramadan .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-ramadan.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-ramadan .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-ramadan.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 .ssn-ramadan, .ssn-ramadan body, .ssn-ramadan #side { background: #0b1128; }
 .ssn-ramadan .hero::after { background: linear-gradient(to left, rgba(11,17,40,.95) 0%, rgba(11,17,40,.65) 38%, rgba(11,17,40,0) 70%), linear-gradient(to top, #0b1128 0%, rgba(11,17,40,0) 45%); }
-.ssn-ramadan .btn:not(.alt), .ssn-ramadan .hero-tag, .ssn-ramadan .chip.on { background: #c9a13b; color: #1a1204; }
-.ssn-ramadan .row h2::before { background: #c9a13b; }
-.ssn-ramadan .nav.on .ic, .ssn-ramadan .nav:focus .ic { background-color: #c9a13b; }
-.ssn-ramadan .wide.cur { box-shadow: 0 0 0 4px #c9a13b; }
-.ssn-ramadan .prog i, .ssn-ramadan #barFill { background: #c9a13b; }
 /* 🎉 العيدين: بالونات وزينة */
-.ssn-eid .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-eid.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-eid .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-eid .btn:not(.alt), .ssn-eid .hero-tag, .ssn-eid .chip.on { background: #ff4d6d; color: #fff; }
-.ssn-eid .row h2::before { background: #ff4d6d; }
-.ssn-eid .nav.on .ic, .ssn-eid .nav:focus .ic { background-color: #ff4d6d; }
-.ssn-eid .wide.cur { box-shadow: 0 0 0 4px #ff4d6d; }
-.ssn-eid .prog i, .ssn-eid #barFill { background: #ff4d6d; }
+.ssn-eid .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-eid.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-eid .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-eid.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 /* ☀️ الصيف: شمس وبحر */
-.ssn-summer .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-summer.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-summer .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
+.ssn-summer .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-summer.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-summer .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-summer.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 .ssn-summer, .ssn-summer body, .ssn-summer #side { background: #081c28; }
 .ssn-summer .hero::after { background: linear-gradient(to left, rgba(8,28,40,.95) 0%, rgba(8,28,40,.65) 38%, rgba(8,28,40,0) 70%), linear-gradient(to top, #081c28 0%, rgba(8,28,40,0) 45%); }
-.ssn-summer .btn:not(.alt), .ssn-summer .hero-tag, .ssn-summer .chip.on { background: #ff8a3d; color: #fff; }
-.ssn-summer .row h2::before { background: #ff8a3d; }
-.ssn-summer .nav.on .ic, .ssn-summer .nav:focus .ic { background-color: #ff8a3d; }
-.ssn-summer .wide.cur { box-shadow: 0 0 0 4px #ff8a3d; }
-.ssn-summer .prog i, .ssn-summer #barFill { background: #ff8a3d; }
 /* ❄️ الشتاء ورأس السنة: كرات زينة وثلج */
-.ssn-winter .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-winter.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-winter .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-winter .btn:not(.alt), .ssn-winter .hero-tag, .ssn-winter .chip.on { background: #2f7fd8; color: #fff; }
-.ssn-winter .row h2::before { background: #2f7fd8; }
-.ssn-winter .nav.on .ic, .ssn-winter .nav:focus .ic { background-color: #2f7fd8; }
-.ssn-winter .wide.cur { box-shadow: 0 0 0 4px #2f7fd8; }
-.ssn-winter .prog i, .ssn-winter #barFill { background: #2f7fd8; }
+.ssn-winter .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-winter.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-winter .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-winter.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 /* 🌸 الربيع ونوروز: ورد وأخضر */
-.ssn-spring .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-spring.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-spring .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-spring .btn:not(.alt), .ssn-spring .hero-tag, .ssn-spring .chip.on { background: #3fa65b; color: #fff; }
-.ssn-spring .row h2::before { background: #3fa65b; }
-.ssn-spring .nav.on .ic, .ssn-spring .nav:focus .ic { background-color: #3fa65b; }
-.ssn-spring .wide.cur { box-shadow: 0 0 0 4px #3fa65b; }
-.ssn-spring .prog i, .ssn-spring #barFill { background: #3fa65b; }
+.ssn-spring .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-spring.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-spring .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-spring.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 /* 🍂 الخريف: أوراق وألوان دافية */
-.ssn-autumn .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-autumn.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-autumn .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-autumn .btn:not(.alt), .ssn-autumn .hero-tag, .ssn-autumn .chip.on { background: #d9692b; color: #fff; }
-.ssn-autumn .row h2::before { background: #d9692b; }
-.ssn-autumn .nav.on .ic, .ssn-autumn .nav:focus .ic { background-color: #d9692b; }
-.ssn-autumn .wide.cur { box-shadow: 0 0 0 4px #d9692b; }
-.ssn-autumn .prog i, .ssn-autumn #barFill { background: #d9692b; }
+.ssn-autumn .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-autumn.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-autumn .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-autumn.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 /* 🕌 المولد النبوي: قبة خضراء وزخرفة */
-.ssn-mawlid .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-mawlid.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-mawlid .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
+.ssn-mawlid .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-mawlid.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-mawlid .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-mawlid.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 .ssn-mawlid, .ssn-mawlid body, .ssn-mawlid #side { background: #07160f; }
 .ssn-mawlid .hero::after { background: linear-gradient(to left, rgba(7,22,15,.95) 0%, rgba(7,22,15,.65) 38%, rgba(7,22,15,0) 70%), linear-gradient(to top, #07160f 0%, rgba(7,22,15,0) 45%); }
-.ssn-mawlid .btn:not(.alt), .ssn-mawlid .hero-tag, .ssn-mawlid .chip.on { background: #2e9e63; color: #fff; }
-.ssn-mawlid .row h2::before { background: #2e9e63; }
-.ssn-mawlid .nav.on .ic, .ssn-mawlid .nav:focus .ic { background-color: #2e9e63; }
-.ssn-mawlid .wide.cur { box-shadow: 0 0 0 4px #2e9e63; }
-.ssn-mawlid .prog i, .ssn-mawlid #barFill { background: #2e9e63; }
 /* 🏴 محرم: هادئ وغامق بلا زينة */
-.ssn-muharram .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-muharram.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-muharram .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
+.ssn-muharram .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-muharram.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-muharram .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-muharram.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 .ssn-muharram, .ssn-muharram body, .ssn-muharram #side { background: #0a0a0b; }
 .ssn-muharram .hero::after { background: linear-gradient(to left, rgba(10,10,11,.95) 0%, rgba(10,10,11,.65) 38%, rgba(10,10,11,0) 70%), linear-gradient(to top, #0a0a0b 0%, rgba(10,10,11,0) 45%); }
-.ssn-muharram .btn:not(.alt), .ssn-muharram .hero-tag, .ssn-muharram .chip.on { background: #3a3a40; color: #fff; }
-.ssn-muharram .row h2::before { background: #3a3a40; }
-.ssn-muharram .nav.on .ic, .ssn-muharram .nav:focus .ic { background-color: #3a3a40; }
-.ssn-muharram .wide.cur { box-shadow: 0 0 0 4px #3a3a40; }
-.ssn-muharram .prog i, .ssn-muharram #barFill { background: #3a3a40; }
 /* 💐 عيد الأم: ورد وقلب */
-.ssn-mom .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-mom.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-mom .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-mom .btn:not(.alt), .ssn-mom .hero-tag, .ssn-mom .chip.on { background: #d94f7a; color: #fff; }
-.ssn-mom .row h2::before { background: #d94f7a; }
-.ssn-mom .nav.on .ic, .ssn-mom .nav:focus .ic { background-color: #d94f7a; }
-.ssn-mom .wide.cur { box-shadow: 0 0 0 4px #d94f7a; }
-.ssn-mom .prog i, .ssn-mom #barFill { background: #d94f7a; }
+.ssn-mom .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-mom.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-mom .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-mom.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
 /* 🇮🇶 العيد الوطني: العلم العراقي */
-.ssn-national .hero::before { content: ''; position: absolute; z-index: 2; top: 10px; left: 50px; width: 560px; height: 300px; background: url(ssn-national.png) no-repeat center / contain; pointer-events: none; }
-.port.ssn-national .hero::before { left: 130px; width: 300px; height: 122px; }   /* الموبايل الواقف: صغيرة فوگ العنوان */
-.ssn-national .btn:not(.alt), .ssn-national .hero-tag, .ssn-national .chip.on { background: #ce1126; color: #fff; }
-.ssn-national .row h2::before { background: #ce1126; }
-.ssn-national .nav.on .ic, .ssn-national .nav:focus .ic { background-color: #ce1126; }
-.ssn-national .wide.cur { box-shadow: 0 0 0 4px #ce1126; }
-.ssn-national .prog i, .ssn-national #barFill { background: #ce1126; }
-/* ✨ كتابة المناسبة: فوگ صورة الإعلان (::after بـ .hero-bg)، تحت رسمة الموسم */
-[class*="ssg-"] .hero-bg::after { position: absolute; z-index: 1; top: 318px; left: 50px; width: 560px; text-align: center; font-size: 62px; font-weight: 800; line-height: 1.2; white-space: nowrap; pointer-events: none; }
-.port[class*="ssg-"] .hero-bg::after { top: 138px; left: 130px; width: 330px; font-size: 38px; }
-.ssn-ramadan .hero-bg::after { color: #ffe9a8; text-shadow: 0 2px 0 #e0b450, 0 4px 0 #c4962e, 0 6px 0 #a07620, 0 8px 0 #7a5614, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-eid .hero-bg::after { color: #fff2c0; text-shadow: 0 2px 0 #ff8fa3, 0 4px 0 #f2557a, 0 6px 0 #c93359, 0 8px 0 #8f1b3a, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-muharram .hero-bg::after { color: #e8e8ec; text-shadow: 0 2px 0 #9a9aa2, 0 4px 0 #7a7a82, 0 6px 0 #5a5a62, 0 8px 0 #3a3a40, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-mawlid .hero-bg::after { color: #eafff2; text-shadow: 0 2px 0 #7fd8a6, 0 4px 0 #3fae72, 0 6px 0 #1f8050, 0 8px 0 #0f5530, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-national .hero-bg::after { color: #ffffff; text-shadow: 0 2px 0 #ce1126, 0 4px 0 #b00e20, 0 6px 0 #111111, 0 8px 0 #000000, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-mom .hero-bg::after { color: #fff0f5; text-shadow: 0 2px 0 #ff9fbd, 0 4px 0 #e86a8e, 0 6px 0 #c94770, 0 8px 0 #8a1f45, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-winter .hero-bg::after { color: #ffffff; text-shadow: 0 2px 0 #bfe3ff, 0 4px 0 #8cc4f0, 0 6px 0 #5a9ad8, 0 8px 0 #2f6bb0, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-spring .hero-bg::after { color: #fffdf0; text-shadow: 0 2px 0 #ffb3d1, 0 4px 0 #7fd08a, 0 6px 0 #4caf6a, 0 8px 0 #2e7d32, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-summer .hero-bg::after { color: #fff8d6; text-shadow: 0 2px 0 #ffcf4a, 0 4px 0 #ff9f2e, 0 6px 0 #e07a10, 0 8px 0 #1d8fb3, 0 10px 0 rgba(0,0,0,.35); }
-.ssn-autumn .hero-bg::after { color: #fff0d6; text-shadow: 0 2px 0 #ffb35c, 0 4px 0 #e0812f, 0 6px 0 #c2551a, 0 8px 0 #7a3510, 0 10px 0 rgba(0,0,0,.35); }
-.ssg-ramadan .hero-bg::after { content: "\631 \645 \636 \627 \646  \643 \631 \64a \645 "; }
-.ssg-fitr .hero-bg::after { content: "\639 \64a \62f  \641 \637 \631  \633 \639 \64a \62f "; }
-.ssg-adha .hero-bg::after { content: "\639 \64a \62f  \623 \636 \62d \649  \645 \628 \627 \631 \643 "; }
-.ssg-muharram .hero-bg::after { content: "\645 \62d \631 \645  \627 \644 \62d \631 \627 \645 "; }
-.ssg-mawlid .hero-bg::after { content: "\645 \648 \644 \62f  \646 \628 \648 \64a  \634 \631 \64a \641 "; }
-.ssg-national .hero-bg::after { content: "\627 \644 \639 \64a \62f  \627 \644 \648 \637 \646 \64a  \627 \644 \639 \631 \627 \642 \64a "; }
-.ssg-mom .hero-bg::after { content: "\639 \64a \62f  \623 \645  \633 \639 \64a \62f "; }
-.ssg-winter .hero-bg::after { content: "\634 \62a \627 \621  \62f \627 \641 \626 "; }
-.ssg-newyear .hero-bg::after { content: "\633 \646 \629  \62c \62f \64a \62f \629  \633 \639 \64a \62f \629 "; }
-.ssg-spring .hero-bg::after { content: "\623 \647 \644 \627 \64b  \628 \627 \644 \631 \628 \64a \639 "; }
-.ssg-nowruz .hero-bg::after { content: "\646 \648 \631 \648 \632  \633 \639 \64a \62f "; }
-.ssg-summer .hero-bg::after { content: "\635 \64a \641  \633 \639 \64a \62f "; }
-.ssg-autumn .hero-bg::after { content: "\623 \647 \644 \627 \64b  \628 \627 \644 \62e \631 \64a \641 "; }
+.ssn-national .hero::before { content: ''; position: absolute; z-index: 2; top: 0; left: 0; width: 440px; height: 290px; background: url(ssn-national.png) no-repeat 50px 12px / 340px 190px, radial-gradient(closest-side, rgba(13,15,20,.78) 0%, rgba(13,15,20,.55) 50%, rgba(13,15,20,0) 100%); pointer-events: none; }
+.port.ssn-national .hero::before { top: 84px; left: 0; width: 340px; height: 200px; background: url(ssn-national.png) no-repeat 20px 8px / 300px 118px, radial-gradient(closest-side, rgba(13,15,20,.8) 0%, rgba(13,15,20,.55) 55%, rgba(13,15,20,0) 100%); }   /* الموبايل الواقف: يسار، تحت شريط الساعة، بعيد عن العنوان */
+/* ✨ كتابة المناسبة: نص .hero::before نفسه، تحت صورة الموسم */
+[class*="ssg-"] .hero::before { box-sizing: border-box; padding-top: 208px; text-align: center; font-size: 40px; font-weight: 800; line-height: 1.2; white-space: nowrap; }
+.port[class*="ssg-"] .hero::before { padding-top: 128px; font-size: 32px; }
+.ssn-ramadan .hero::before { color: #ffe9a8; text-shadow: 0 2px 0 #e0b450, 0 4px 0 #c4962e, 0 6px 0 #a07620, 0 8px 0 #7a5614, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-ramadan .hero::before { text-shadow: 0 2px 0 #c4962e, 0 4px 0 #7a5614, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-eid .hero::before { color: #fff2c0; text-shadow: 0 2px 0 #ff8fa3, 0 4px 0 #f2557a, 0 6px 0 #c93359, 0 8px 0 #8f1b3a, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-eid .hero::before { text-shadow: 0 2px 0 #f2557a, 0 4px 0 #8f1b3a, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-muharram .hero::before { color: #e8e8ec; text-shadow: 0 2px 0 #9a9aa2, 0 4px 0 #7a7a82, 0 6px 0 #5a5a62, 0 8px 0 #3a3a40, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-muharram .hero::before { text-shadow: 0 2px 0 #7a7a82, 0 4px 0 #3a3a40, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-mawlid .hero::before { color: #eafff2; text-shadow: 0 2px 0 #7fd8a6, 0 4px 0 #3fae72, 0 6px 0 #1f8050, 0 8px 0 #0f5530, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-mawlid .hero::before { text-shadow: 0 2px 0 #3fae72, 0 4px 0 #0f5530, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-national .hero::before { color: #ffffff; text-shadow: 0 2px 0 #ce1126, 0 4px 0 #b00e20, 0 6px 0 #111111, 0 8px 0 #000000, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-national .hero::before { text-shadow: 0 2px 0 #b00e20, 0 4px 0 #000000, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-mom .hero::before { color: #fff0f5; text-shadow: 0 2px 0 #ff9fbd, 0 4px 0 #e86a8e, 0 6px 0 #c94770, 0 8px 0 #8a1f45, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-mom .hero::before { text-shadow: 0 2px 0 #e86a8e, 0 4px 0 #8a1f45, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-winter .hero::before { color: #ffffff; text-shadow: 0 2px 0 #bfe3ff, 0 4px 0 #8cc4f0, 0 6px 0 #5a9ad8, 0 8px 0 #2f6bb0, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-winter .hero::before { text-shadow: 0 2px 0 #8cc4f0, 0 4px 0 #2f6bb0, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-spring .hero::before { color: #fffdf0; text-shadow: 0 2px 0 #ffb3d1, 0 4px 0 #7fd08a, 0 6px 0 #4caf6a, 0 8px 0 #2e7d32, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-spring .hero::before { text-shadow: 0 2px 0 #7fd08a, 0 4px 0 #2e7d32, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-summer .hero::before { color: #fff8d6; text-shadow: 0 2px 0 #ffcf4a, 0 4px 0 #ff9f2e, 0 6px 0 #e07a10, 0 8px 0 #1d8fb3, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-summer .hero::before { text-shadow: 0 2px 0 #ff9f2e, 0 4px 0 #1d8fb3, 0 6px 8px rgba(0,0,0,.6); }
+.ssn-autumn .hero::before { color: #fff0d6; text-shadow: 0 2px 0 #ffb35c, 0 4px 0 #e0812f, 0 6px 0 #c2551a, 0 8px 0 #7a3510, 0 10px 0 rgba(0,0,0,.35); }
+.port.ssn-autumn .hero::before { text-shadow: 0 2px 0 #e0812f, 0 4px 0 #7a3510, 0 6px 8px rgba(0,0,0,.6); }
+.ssg-ramadan .hero::before { content: "\631 \645 \636 \627 \646  \643 \631 \64a \645 "; }
+.ssg-fitr .hero::before { content: "\639 \64a \62f  \641 \637 \631  \633 \639 \64a \62f "; }
+.ssg-adha .hero::before { content: "\639 \64a \62f  \623 \636 \62d \649  \645 \628 \627 \631 \643 "; }
+.ssg-muharram .hero::before { content: "\645 \62d \631 \645  \627 \644 \62d \631 \627 \645 "; }
+.ssg-mawlid .hero::before { content: "\645 \648 \644 \62f  \646 \628 \648 \64a  \634 \631 \64a \641 "; }
+.ssg-national .hero::before { content: "\627 \644 \639 \64a \62f  \627 \644 \648 \637 \646 \64a  \627 \644 \639 \631 \627 \642 \64a "; }
+.ssg-mom .hero::before { content: "\639 \64a \62f  \623 \645  \633 \639 \64a \62f "; }
+.ssg-winter .hero::before { content: "\634 \62a \627 \621  \62f \627 \641 \626 "; }
+.ssg-newyear .hero::before { content: "\633 \646 \629  \62c \62f \64a \62f \629  \633 \639 \64a \62f \629 "; }
+.ssg-spring .hero::before { content: "\623 \647 \644 \627 \64b  \628 \627 \644 \631 \628 \64a \639 "; }
+.ssg-nowruz .hero::before { content: "\646 \648 \631 \648 \632  \633 \639 \64a \62f "; }
+.ssg-summer .hero::before { content: "\635 \64a \641  \633 \639 \64a \62f "; }
+.ssg-autumn .hero::before { content: "\623 \647 \644 \627 \64b  \628 \627 \644 \62e \631 \64a \641 "; }
+/* 🎐 حركة خفيفة للرسمة: بس أندرويد والآيفون/الآيباد (التلفزيون عليه class tvx فيبقى ثابت).
+   transform بس (طبقة GPU، بلا إعادة رسم)، وتنطفي إذا الجهاز طالب «تقليل الحركة». */
+@keyframes ssnSway { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
+@keyframes ssnSnow { from { transform: translateY(-240px); } to { transform: translateY(0); } }
+html[class*="ssn-"]:not(.tvx) .hero::before { transform-origin: 50% 0; animation: ssnSway 3.2s ease-in-out infinite alternate; will-change: transform; }
+.ssn-winter:not(.tvx) .hero-bg::before { content: ''; position: absolute; z-index: 1; top: -240px; left: 0; width: 55%; height: calc(100% + 240px); pointer-events: none; will-change: transform;
+  background: radial-gradient(circle, rgba(255,255,255,.9) 0 2px, rgba(255,255,255,0) 3px) 0 0 / 120px 120px, radial-gradient(circle, rgba(255,255,255,.6) 0 1.5px, rgba(255,255,255,0) 2.5px) 50px 70px / 80px 80px, radial-gradient(circle, rgba(255,255,255,.75) 0 2.5px, rgba(255,255,255,0) 3.5px) 30px 20px / 240px 240px;
+  animation: ssnSnow 9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { html[class*="ssn-"] .hero::before, html[class*="ssn-"] .hero-bg::before { animation: none; } }
 /* <<< season-look */
 /* 🔟 رقم الترتيب بشريط «الأكثر مشاهدة» (بلا ظل مضبب: أخف بالتلفزيون) */
 .rank { position: absolute; bottom: -18px; left: 8px; font: 900 130px/1 Arial, sans-serif; color: #fff; -webkit-text-stroke: 5px #000; pointer-events: none; }
