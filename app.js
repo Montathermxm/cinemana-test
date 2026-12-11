@@ -4739,7 +4739,7 @@
   function sendDiag(title, txt) {
     txt = String(txt || '').trim();
     if (!txt) { toast('سوّي فحص أول (اختار واحد من الأزرار) وبعدين ابعثه', 3500); return; }
-    if (!window.__report || !window.__sentryOn || !window.__sentryOn()) { toast('Sentry مو مضبوط بهذا الجهاز. صوّر الشاشة بدالها', 4000); return; }
+    if (!window.__report || !window.__sentryOn || !window.__sentryOn()) { toast(window.__webSetup ? 'Sentry مو مفعّل بهذا الجهاز: الإعدادات ← «🐞 تفعيل Sentry» والصق الرمز' : 'Sentry مو مضبوط بهذا الجهاز. صوّر الشاشة بدالها', 5000); return; }
     window.__report('📤 ' + title + ' — ' + deviceName() + ' — ' + VERSION + '\n\n' + txt.slice(0, 7800), { kind: 'diag', title: title }, 'info');
     toast('انبعث لـ Sentry ✅ گول لـ Claude «شوف آخر تشخيص»', 4000);
   }
