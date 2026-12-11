@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.5';
+  var VERSION = '2.9.6';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -3653,6 +3653,43 @@
     });
     return on.filter(function (S) { return S.hijri; }).concat(on.filter(function (S) { return !S.hijri; })).slice(0, 3);   // المناسبات الهجرية أولاً
   }
+  /* ---- 🎨 شكل المواسم (2.9.6): class ssn-XXX على <html> حسب التاريخ (الألوان والرسمة بـ style.css) ----
+     store('seasonLook'): 'auto' (الافتراضي) أو 'off' أو اسم موسم للتجربة. يتفحص مرة بالفتحة وكل 6 ساعات، بلا أي طلب. */
+  var LOOKS = [   // k = الألوان والرسمة (ssn-)، g = الكتابة (ssg-)
+    { k: 'ramadan', g: 'ramadan', t: '🌙 رمضان', f: function (d) { var n = d.getTime(); for (var y in RAMADAN) { var st = new Date(RAMADAN[y] + 'T00:00:00').getTime(); if (n >= st && n < st + 30 * 864e5) return true; } return false; } },
+    { k: 'eid', g: 'fitr', t: '🎉 عيد الفطر', hijri: '2027-03-10', before: 1, after: 3 },
+    { k: 'eid', g: 'adha', t: '🎉 عيد الأضحى', hijri: '2027-05-17', before: 1, after: 4 },
+    { k: 'muharram', g: 'muharram', t: '🏴 محرم', hijri: '2027-06-06', before: 0, after: 10 },
+    { k: 'mawlid', g: 'mawlid', t: '🕌 المولد النبوي', hijri: '2027-08-15', before: 3, after: 2 },
+    { k: 'national', g: 'national', t: '🇮🇶 العيد الوطني', from: '10-01', to: '10-04' },
+    { k: 'mom', g: 'mom', t: '💐 عيد الأم', from: '03-18', to: '03-21' },
+    { k: 'spring', g: 'nowruz', t: '🌸 نوروز', from: '03-20', to: '03-23' },
+    { k: 'winter', g: 'newyear', t: '🎆 رأس السنة', from: '12-25', to: '01-03' },
+    { k: 'winter', g: 'winter', t: '❄️ الشتاء', from: '12-01', to: '02-15' },
+    { k: 'spring', g: 'spring', t: '🌸 الربيع', from: '03-10', to: '04-30' },
+    { k: 'summer', g: 'summer', t: '☀️ الصيف', from: '06-15', to: '08-31' },
+    { k: 'autumn', g: 'autumn', t: '🍂 الخريف', from: '10-05', to: '11-25' }
+  ];
+  function lookNow(d) {
+    var m = store('seasonLook') || 'auto';
+    if (m === 'off') return null;
+    if (m !== 'auto') { for (var j = 0; j < LOOKS.length; j++) if (LOOKS[j].g === m || LOOKS[j].k === m) return LOOKS[j]; return null; }
+    d = d || new Date();
+    var md = function (x) { var a = x.split('-'); return +a[0] * 100 + +a[1]; }, t = (d.getMonth() + 1) * 100 + d.getDate();
+    for (var i = 0; i < LOOKS.length; i++) {   // الترتيب = الأولوية: الدينية، بعدين الوطني وعيد الأم، بعدين الفصول
+      var L = LOOKS[i];
+      if (L.f ? L.f(d) : L.hijri ? hijriNear(L.hijri, L.before, L.after, d.getTime()) : (function (a, b) { return a <= b ? t >= a && t <= b : t >= a || t <= b; })(md(L.from), md(L.to))) return L;
+    }
+    return null;
+  }
+  var lookCur = [];
+  function seasonLook() {
+    var L = lookNow(), k = L ? ['ssn-' + L.k, 'ssg-' + L.g] : [], R = document.documentElement.classList;
+    if (k.join() === lookCur.join()) return;
+    lookCur.forEach(function (c) { R.remove(c); });
+    k.forEach(function (c) { R.add(c); });
+    lookCur = k;
+  }
   function tmKwIds(names) {
     return Promise.all(names.map(function (n) {
       return tmdb('search/keyword', { query: n }, 60 * 864e5).then(function (d) {
@@ -4466,6 +4503,8 @@
       opt('rm', 'on', 'دائماً ظاهر', store('ramadanMode') === 'on') + opt('rm', 'off', 'مخفي', store('ramadanMode') === 'off') + '</div>' +
       '<h2>🎄 أشرطة المواسم بالرئيسية</h2><p class="hint">الكرسمس، رأس السنة، الشتاء، عيد الحب، عيد الأم، الصيف، المدارس، الهالوين، عيد الفطر، عيد الأضحى، المولد النبوي: كل شريط يطلع قرب مناسبته ويختفي بعدها.' + (seasonsNow().length ? ' هسه ظاهر: ' + esc(seasonsNow().map(function (S) { return S.t; }).join('، ')) + '.' : '') + '</p><div class="chips">' +
       opt('ssn', 'auto', 'تلقائي (بموسمها)', store('seasonMode') !== 'off') + opt('ssn', 'off', 'مخفية', store('seasonMode') === 'off') + '</div>' +
+      '<h2>🎨 شكل المواسم والمناسبات</h2><p class="hint">الألوان ورسمة صغيرة وكتابة المناسبة بالواجهة تتبدل وحدها: رمضان، العيدين، محرم، المولد، العيد الوطني، عيد الأم، الشتاء، الربيع، الصيف، الخريف.' + (lookNow() ? ' هسه: ' + esc(lookNow().t) + '.' : '') + '</p><div class="chips">' +
+      opt('lk', 'auto', 'تلقائي', (store('seasonLook') || 'auto') !== 'off') + opt('lk', 'off', 'الشكل العادي دائماً', store('seasonLook') === 'off') + '</div>' +
       '<h2>🖼️ شاشة التوقف السينمائية</h2><div class="chips">' + [[0, 'مطفية'], [3, 'بعد 3 دقايق'], [5, 'بعد 5 دقايق'], [10, 'بعد 10 دقايق']].map(function (o) { return opt('sv', o[0], o[1], saverMins() === o[0]); }).join('') + '</div>' +
       '<h2>▶ المعاينة التلقائية (مثل نتفلكس)</h2><p class="hint">تقف على فلم بالواجهة أو تفتح صفحته، وبعد ثانيتين يشتغل مقطع منه بالخلفية.</p><div class="chips">' +
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
@@ -4498,6 +4537,7 @@
         else if (g === 'spv') store('noSpritePv', v === 'off');
         else if (g === 'rm') { store('ramadanMode', v); var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = !ramadanNow(); }
         else if (g === 'ssn') store('seasonMode', v);
+        else if (g === 'lk') { store('seasonLook', v); seasonLook(); }
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
         else if (g === 'x') { if (v === 'send') sendDiag('تشخيص', ($('#diag') || {}).textContent); else if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hid') hiddenDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
@@ -5675,6 +5715,7 @@
   document.addEventListener('click', function () { if (saverOn) stopSaver(false); else armSaver(); }, true);
   document.addEventListener('wheel', function () { if (saverOn) stopSaver(false); else armSaver(); }, true);
   armSaver();
+  seasonLook(); setInterval(seasonLook, 6 * 3600e3);
   applyProfile();
   openTab(profiles().length > 1 ? 'who' : 'home');
   ['nightMode', 'nightFail'].forEach(function (k) { localStorage.removeItem(k); });
