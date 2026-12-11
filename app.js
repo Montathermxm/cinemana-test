@@ -2,7 +2,8 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.4';
+  var VERSION = '2.9.5';
+  window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
     PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
@@ -4470,7 +4471,7 @@
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
       opt('pvs', 'tog', store('previewSound') ? 'الصوت: مسموع' : 'الصوت: مكتوم', !!store('previewSound')) + '</div>' +
       '<h2>شاشة البداية</h2><div class="chips">' + opt('sp', 'on', 'تظهر', !store('noSplash')) + opt('sp', 'off', 'لا تظهر', !!store('noSplash')) + '</div>' +
-      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + opt('x', 'cut', '✂️ فحص المقص', false) + opt('x', 'hid', '🔎 فحص الأفلام المخفية', false) + '</div><pre id="diag"></pre>' +
+      '<h2>تشخيص</h2><div class="chips">' + opt('x', 'diag', 'فحص الاتصال بسينمانا', false) + opt('x', 'pdiag', 'فحص تشغيل الفيديو', false) + opt('x', 'plog', 'سجل التشغيل', false) + opt('x', 'hud', '⏱️ عداد السرعة', false) + opt('x', 'cut', '✂️ فحص المقص', false) + opt('x', 'hid', '🔎 فحص الأفلام المخفية', false) + opt('x', 'send', '📤 ابعث الفحص لـ Sentry', false) + '</div><pre id="diag"></pre>' +
       '<p class="hint">سينمانا TV — إصدار ' + VERSION + (window.__webBuild ? ' · تحديث الويب ' + window.__webBuild : '') + '</p></div>';
     $$('.settings .chip').forEach(function (b) {
       b.onclick = function () {
@@ -4499,7 +4500,7 @@
         else if (g === 'ssn') store('seasonMode', v);
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
-        else if (g === 'x') { if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hid') hiddenDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
+        else if (g === 'x') { if (v === 'send') sendDiag('تشخيص', ($('#diag') || {}).textContent); else if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hid') hiddenDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
         else if (g === 'c') {
           var pre = 'P' + curProfile() + '|';
           Object.keys(localStorage).forEach(function (k) {
@@ -4665,6 +4666,14 @@
   if (store('perfHud')) setTimeout(function () { perfHud(true); }, 0);
   // سجل التشغيل: كل بداية وتقطيع وخطأ وتبديل سيرفر/جودة ينحفظ بالجهاز (آخر 60)، حتى نعرف المشكلة بدون صور
   function deviceName() { return window.AndroidBridge ? 'أندرويد' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'آيفون/آيباد' : window.__rotated ? 'متصفح' : 'تلفزيون LG'; }
+  // 📤 بدل تصوير الشاشة: يبعث نص الفحص لـ Sentry (crash.js). بالويب يحتاج رمز الإعداد الجديد اللي بيه Sentry
+  function sendDiag(title, txt) {
+    txt = String(txt || '').trim();
+    if (!txt) { toast('سوّي فحص أول (اختار واحد من الأزرار) وبعدين ابعثه', 3500); return; }
+    if (!window.__report || !window.__sentryOn || !window.__sentryOn()) { toast('Sentry مو مضبوط بهذا الجهاز. صوّر الشاشة بدالها', 4000); return; }
+    window.__report('📤 ' + title + ' — ' + deviceName() + ' — ' + VERSION + '\n\n' + txt.slice(0, 7800), { kind: 'diag', title: title }, 'info');
+    toast('انبعث لـ Sentry ✅ گول لـ Claude «شوف آخر تشخيص»', 4000);
+  }
   function renderPlayLog() {
     var l = store('plog') || [], two = function (n) { return (n < 10 ? '0' : '') + n; };
     var lines = [], st = {}, cnt = {};
@@ -4681,15 +4690,17 @@
     Object.keys(st).forEach(function (k) { var a = st[k]; sum.push('معدل البداية ' + k + ': ' + (a.reduce(function (x, y) { return x + y; }, 0) / a.length / 1000).toFixed(1) + 'ث (' + a.length + ')'); });
     var txt = sum.join('\n') + '\n\n' + (lines.length ? lines.join('\n') : 'السجل فارغ. شغّل كم فلم وارجع هنا.');
     view.innerHTML = '<div class="page"><div class="page-title">سجل التشغيل</div><div class="chips">' +
-      (navigator.clipboard ? '<button class="f chip" id="plCopy">📋 نسخ</button>' : '') + '<button class="f chip" id="plClear">🗑 مسح</button></div><pre class="pd" id="plTxt"></pre></div>';
+      (navigator.clipboard ? '<button class="f chip" id="plCopy">📋 نسخ</button>' : '') + '<button class="f chip" id="plSend">📤 ابعث لـ Sentry</button><button class="f chip" id="plClear">🗑 مسح</button></div><pre class="pd" id="plTxt"></pre></div>';
     $('#plTxt').textContent = txt;
     if ($('#plCopy')) $('#plCopy').onclick = function () { navigator.clipboard.writeText(txt).then(function () { toast('انسخ، الصقه بالمحادثة', 2500); }, function () { toast('ما گدرت أنسخ، صوّر الشاشة', 3000); }); };
     $('#plClear').onclick = function () { store('plog', []); renderPlayLog(); };
+    $('#plSend').onclick = function () { sendDiag('سجل التشغيل', txt); };
     focus(firstContent());
   }
   function renderPlayDiag() {
     var nb = store('lastNb') || '3137252';
-    view.innerHTML = '<div class="page"><div class="page-title">فحص تشغيل الفيديو</div><pre id="pd" class="pd"></pre></div>';
+    view.innerHTML = '<div class="page"><div class="page-title">فحص تشغيل الفيديو</div><div class="chips"><button class="f chip" id="pdSend">📤 ابعث لـ Sentry</button></div><pre id="pd" class="pd"></pre></div>';
+    $('#pdSend').onclick = function () { sendDiag('فحص تشغيل الفيديو', $('#pd').textContent); };
     var out = $('#pd'), w = function (t) { out.textContent += t + '\n'; };
     var le = store('lastErr');
     if (le) w('آخر خطأ: code=' + le.code + ' ' + le.msg + ' | ' + le.q + '\n  ' + String(le.url).slice(0, 160));
@@ -5471,6 +5482,7 @@
     var lower = P.files.filter(function (f) { return resNum(f) < resNum(P.q); })[0];
     if (lower) { plog(why === 'stall' ? 'واكف' : 'تبديل', { to: resLabel(lower) }); toast('جاي أجرب جودة أقل: ' + resLabel(lower)); P.q = lower; P.dom = null; load(lower.videoUrl, t, true); return; }
     $('#spinner').hidden = true;
+    if (window.__report) window.__report('التشغيل فشل بكل الجودات (' + why + ')', { lastErr: store('lastErr'), nb: store('lastNb'), title: ($('#osdTitle') || {}).textContent, tld: vidTld() }, 'warning');
     toast('سيرفر الفيديو مال هذا العنوان عطلان حالياً من سينمانا نفسها. جرّب بعدين أو اختار عنوان ثاني', 7000);
   }
   P.v.addEventListener('error', function () {
