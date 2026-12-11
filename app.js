@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.2';
+  var VERSION = '2.10.3';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -2835,29 +2835,36 @@
   function tmToCinemana(r, kind, deep) {
     kind = kind || (r.title != null ? 'movie' : 'tv');
     var key = kind[0] + r.id, m = tmCin()[key], pk = key + (deep ? 'd' : '');
-    if (m && (m.it || (Date.now() - m.at < 5 * 864e5 && (!deep || m.l1)))) { if (m.it) remember([m.it]); return Promise.resolve(m.it || null); }
+    // deep: «ما موجود» تنقبل بس إذا انحفظت بالبحث العميق الجديد (d=2: المستويين والسيرفرين)
+    if (m && (m.it || (Date.now() - m.at < 5 * 864e5 && (!deep || m.d === 2)))) { if (m.it) remember([m.it]); return Promise.resolve(m.it || null); }
     if (tmcPend[pk]) return tmcPend[pk];
     var y = tmYear(r), series = kind === 'tv';
     var titles = uniq([r.original_title || r.original_name, r.title || r.name, r.en].filter(Boolean));
     titles.sort(function (a, b) { return (/[؀-ۿ]/.test(a) ? 1 : 0) - (/[؀-ۿ]/.test(b) ? 1 : 0); });
     var nts = titles.map(tmNormT), err = 0;
-    var tryT = function (i, lv) {
-      if (i >= titles.length || i > 2) return Promise.resolve(null);
+    var tryT = function (i, lv, t) {
+      if (i >= titles.length || i > (t ? 1 : 2)) return Promise.resolve(null);
       var q = titles[i].replace(/[:\-–—].*$/, '').trim() || titles[i];
-      return api('AdvancedSearch?' + qs({ level: lv || 0, videoTitle: q, staffTitle: '', year: y ? (y - 1) + ',' + (y + 1) : '1900,2100', page: 0, type: series ? 'series' : 'movies' }), 6 * 3600e3)
-        .then(function (d) { return mapList(d, series); }).catch(function () { err++; return []; }).then(function (l) {
+      var path = 'AdvancedSearch?' + qs({ level: lv || 0, videoTitle: q, staffTitle: '', year: y ? (y - 1) + ',' + (y + 1) : '1900,2100', page: 0, type: series ? 'series' : 'movies' });
+      // t: السيرفر الثاني (2.10.3). فشله ما يحسب خطأ: إذا ذاك السيرفر عطلان ما نعيد كل مرة
+      return (t ? apiAt(path, t, 6 * 3600e3) : api(path, 6 * 3600e3))
+        .then(function (d) { return mapList(d, series); }).catch(function () { if (!t) err++; return []; }).then(function (l) {
           var hit = l.filter(function (x) {
             if (y && x.year && Math.abs(+x.year - y) > 1) return false;
             var ns = [tmNormT(x.en), tmNormT(x.title), tmNormT(x.raw && x.raw.other_title)];
             return ns.some(function (n) { return n && nts.indexOf(n) >= 0; });
           })[0];
-          return hit || tryT(i + 1, lv);
+          return hit || tryT(i + 1, lv, t);
         });
     };
-    var p = tryT(0, 0).then(function (x) { return x || !deep || err ? x : tryT(0, 1); }).then(function (x) {
+    // 2.10.3: البحث (2.10.2) لگى المخفي الجديد بالسيرفر الثاني، فالأشرطة العربية (deep) تجربه هم: level 0 و 1
+    var ot = otherTld(tld());
+    var p = tryT(0, 0).then(function (x) { return x || !deep || err ? x : tryT(0, 1); })
+      .then(function (x) { return x || !deep || err ? x : tryT(0, 0, ot); })
+      .then(function (x) { return x || !deep || err ? x : tryT(0, 1, ot); }).then(function (x) {
       // 2.10.0: إذا طلب البحث فشل (نت مقطوع، الآيفون سكّر التطبيق بالخلفية) لا نحفظ «ما موجود» 5 أيام: چان الفلم يختفي من الأشرطة
       if (!x && err) return null;
-      tmCin()[key] = { it: x ? lite(x) : null, at: Date.now(), l1: deep || (m && m.l1) ? 1 : 0 }; tmcSave();
+      tmCin()[key] = { it: x ? lite(x) : null, at: Date.now(), d: deep ? 2 : (m && m.d) || 0 }; tmcSave();
       if (x) tmMatches()[x.root || x.nb] = tmMatches()[x.root || x.nb] || { id: r.id, t: kind, ol: r.original_language || '', g: r.genre_ids || [], c: r.origin_country || [], v: Math.round((r.vote_average || 0) * 10) / 10, n: r.vote_count || 0, col: 0, at: Date.now(), lite: 1 };
       return x;
     });
@@ -3849,6 +3856,8 @@
   function arKey(x) { return x._d || (x.year ? x.year + '-00-00' : '0000'); }
   function arabicRows(box, me) {
     if (!box || isKids()) return;
+    // 2.10.3: مرة وحدة: الشريطين ينبنون من جديد حتى المخفي (اللي انحفظ «ما موجود») يندور عليه بالسيرفرين
+    if (!store('arFix3')) { store('c:arm2', null); store('c:ars2', null); store('arFix3', 1); }
     var mk = function (kind) {
       return persisted(kind === 2 ? 'ars2' : 'arm2', function () {
         var ld = arabicLatest(kind);
