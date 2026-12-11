@@ -155,3 +155,10 @@ html.web-app { background: #000; }
 .web-app.land #subs { left: calc(40px + var(--sal, 0px)); right: calc(40px + var(--sar, 0px)); }
 /* شريط التحكم المخفي ما ينلمس: اللمسة تروح للفيديو وتطلّع الشريط بس (2.7.5) */
 .web-touch #player:not(.osd) #osd { pointer-events: none; }
+
+/* 2.10.5: زر الرجوع بالآيفون (من الشاشة الرئيسية) چان يطلع تحت الساعة ويبين باهت: ننزله تحت شريط الساعة دائماً (الأكبر بين env و --ins المحسوب من حجم الشاشة)، ويا حافة بيضاء حتى يبين فوگ أي صورة */
+.web-app.port #touchBack { margin-top: 0; top: calc(14px + max(var(--sat, 0px), var(--ins, 0px))); }
+.web-app.land #touchBack { margin-top: 0; top: calc(14px + var(--sat, 0px)); }
+#touchBack { border: 4px solid rgba(255,255,255,.9); box-shadow: 0 6px 22px rgba(0,0,0,.75), 0 0 0 6px rgba(0,0,0,.25); }
+/* رسمة الموسم بالموبايل الواقف تنزل تحت زر الرجوع حتى ما يتغطى أو يتداخل */
+.web-app.port.phone .hero::before { top: calc(max(var(--sat, 0px), var(--ins, 0px)) + 120px) !important; }
