@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.3';
+  var VERSION = '2.10.4';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -2858,10 +2858,12 @@
         });
     };
     // 2.10.3: البحث (2.10.2) لگى المخفي الجديد بالسيرفر الثاني، فالأشرطة العربية (deep) تجربه هم: level 0 و 1
+    // 2.10.4: الثلاث محاولات الباقية سوا بنفس الوقت (چانت وحدة ورا الثانية، و«عرض المزيد» بطيء)، وناخذ أول وحدة لگت
     var ot = otherTld(tld());
-    var p = tryT(0, 0).then(function (x) { return x || !deep || err ? x : tryT(0, 1); })
-      .then(function (x) { return x || !deep || err ? x : tryT(0, 0, ot); })
-      .then(function (x) { return x || !deep || err ? x : tryT(0, 1, ot); }).then(function (x) {
+    var p = tryT(0, 0).then(function (x) {
+      if (x || !deep || err) return x;
+      return Promise.all([tryT(0, 1), tryT(0, 0, ot), tryT(0, 1, ot)]).then(function (h) { return h[0] || h[1] || h[2] || null; });
+    }).then(function (x) {
       // 2.10.0: إذا طلب البحث فشل (نت مقطوع، الآيفون سكّر التطبيق بالخلفية) لا نحفظ «ما موجود» 5 أيام: چان الفلم يختفي من الأشرطة
       if (!x && err) return null;
       tmCin()[key] = { it: x ? lite(x) : null, at: Date.now(), d: deep ? 2 : (m && m.d) || 0 }; tmcSave();
@@ -3841,7 +3843,9 @@
       : { with_original_language: 'ar', sort_by: 'primary_release_date.desc', 'primary_release_date.gte': (y - 2) + '-01-01', 'primary_release_date.lte': today, 'with_runtime.gte': 60 };
   }
   // صفحات TMDB from.. → أعمال سينمانا ويا تاريخها (_d). null = خلصت
-  function arTmPages(kind, from) {
+  // fg (2.10.4): «عرض المزيد» (المستخدم ينتظر): بلا انتظار توقف الضغط و4 سوا بدل 2
+  function arTmPages(kind, from, fg) {
+    fg = fg && !TVX;   // التلفزيون يبقى مثل قبل (ينتظر توقف الضغط) حتى الأسهم تبقى خفيفة
     if (!tmOn() || from > AR_MAXPG) return Promise.resolve(null);
     var pgs = []; for (var p = from; p < from + AR_PG && p <= AR_MAXPG; p++) pgs.push(p);
     return Promise.all(pgs.map(function (pg) {
@@ -3849,7 +3853,7 @@
     })).then(function (rs) {
       var all = [], tp = 0; rs.forEach(function (x) { all = all.concat(x.r); tp = Math.max(tp, x.tp); });
       if (!all.length) return null;
-      return pool(all.map(function (r) { return function () { return idleP().then(function () { return tmToCinemana(r, kind === 2 ? 'tv' : 'movie', true); }).then(function (x) { return x ? { x: x, d: r.release_date || r.first_air_date || '' } : null; }).catch(function () { return null; }); }; }), 2)
+      return pool(all.map(function (r) { return function () { return (fg ? Promise.resolve() : idleP()).then(function () { return tmToCinemana(r, kind === 2 ? 'tv' : 'movie', true); }).then(function (x) { return x ? { x: x, d: r.release_date || r.first_air_date || '' } : null; }).catch(function () { return null; }); }; }), fg ? 4 : 2)
         .then(function (l) { return { l: l.filter(Boolean).map(function (o) { var it = lite(o.x); it._d = o.d; return it; }), end: from + AR_PG > Math.min(tp, AR_MAXPG) }; });
     });
   }
@@ -3884,7 +3888,7 @@
       var step = function () {
         if (!tmDone) {
           var from = next; next += AR_PG;
-          return arTmPages(kind, from).then(function (r) {
+          return arTmPages(kind, from, true).then(function (r) {
             if (!r || r.end) tmDone = true;
             var l = r ? fresh(r.l) : [];
             return l.length ? l : step();
@@ -3892,7 +3896,9 @@
         }
         return ld().then(function (l) { l = fresh(l || []); l.sort(function (a, b) { return (+b.year || 0) - (+a.year || 0); }); return l; });
       };
-      return function (p) { if (!p) { reset(); return Promise.resolve(first); } return step(); };
+      // 2.10.4: الدفعة الجاية تنجاب من هسه (وانت تشوف الحالية)، فمن تنزل تلگاها جاهزة
+      var pre = null, nextStep = function () { var q = pre || step(); pre = null; q.then(function (l) { if (l && l.length && !tmDone && !TVX) pre = step(); }); return q; };
+      return function (p) { if (!p) { reset(); pre = TVX ? null : step(); return Promise.resolve(first); } return nextStep(); };
     };
     var d3 = document.createElement('div'); box.appendChild(d3); setTimeout(function () { if (current === me) shortRow(d3, me); }, 2000);
     [[1, d1, '🎬 أحدث الأفلام العربية'], [2, d2, '📺 أحدث المسلسلات العربية']].forEach(function (r) {
