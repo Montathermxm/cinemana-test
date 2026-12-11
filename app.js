@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.6';
+  var VERSION = '2.9.7';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -3939,10 +3939,39 @@
       whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML('⏱️ مسلسلات قصيرة (حلقات قليلة)', l.slice(0, 20), 'short'); bindCards(d); });
     });
   }
+  /* ---- 🔟 الأكثر مشاهدة هالأسبوع: ترند TMDB (أفلام + مسلسلات) ← بس الموجود بسينمانا، أول 10 بالترتيب ---- */
+  function top10Row(box, me) {
+    if (!box || !tmOn()) return;
+    persisted('top10', function () {
+      return Promise.all([1, 2].map(function (pg) { return tmdb('trending/all/week', { page: pg }, 12 * 3600e3).then(function (d) { return d.results || []; }).catch(function () { return []; }); }))
+        .then(function (r) {
+          var l = r[0].concat(r[1]).filter(function (x) { return (x.media_type === 'movie' || x.media_type === 'tv') && !x.adult; });
+          // دفعات صغيرة بالخلفية، ونوقف أول ما نلگى 10 (حتى ما نطابق 40 بلا داعي)
+          var out = [], seen = {}, i = 0;
+          var step = function () {
+            if (out.length >= 10 || i >= l.length) return Promise.resolve(out.slice(0, 10));
+            var b = l.slice(i, i + 6); i += 6;
+            return tmRow(b, null, 6, true).then(function (xs) { xs.forEach(function (x) { if (!seen[x.root || x.nb] && out.length < 10) { seen[x.root || x.nb] = 1; out.push(x); } }); return step(); });
+          };
+          return step();
+        });
+    }, 12 * 3600e3).catch(function () { return []; }).then(function (l) {
+      if (current !== me || l.length < 5) return;
+      remember(l);
+      whenIdle(function () {
+        if (current !== me) return;
+        box.innerHTML = rowHTML('🔟 الأكثر مشاهدة هالأسبوع', l);
+        $$('.card .poster', box).forEach(function (p, n) { p.insertAdjacentHTML('beforeend', '<span class="rank">' + (n + 1) + '</span>'); });
+        bindCards(box);
+      });
+    });
+  }
   function extraHomeRows(box, me) {
     if (!box || isKids() || !tmOn()) return;
     var R = ramadanNow();
+    var dT = document.createElement('div'); box.appendChild(dT);
     var d0 = document.createElement('div'), d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d0); box.appendChild(d1); box.appendChild(d2);
+    setTimeout(function () { if (current === me) top10Row(dT, me); }, 1000);
     setTimeout(function () { seasonRows(d0, me); }, 1500);
     if (R) ramadanSeries(R).then(function (l) { if (current !== me || l.length < 3) return; d1.innerHTML = rowHTML('🌙 مسلسلات رمضان ' + R.y, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d1); });
     setTimeout(function () {

@@ -661,3 +661,5 @@ html, body { background: #0d0f14; }
 .ssg-summer .hero-bg::after { content: "\635 \64a \641  \633 \639 \64a \62f "; }
 .ssg-autumn .hero-bg::after { content: "\623 \647 \644 \627 \64b  \628 \627 \644 \62e \631 \64a \641 "; }
 /* <<< season-look */
+/* 🔟 رقم الترتيب بشريط «الأكثر مشاهدة» (بلا ظل مضبب: أخف بالتلفزيون) */
+.rank { position: absolute; bottom: -18px; left: 8px; font: 900 130px/1 Arial, sans-serif; color: #fff; -webkit-text-stroke: 5px #000; pointer-events: none; }
