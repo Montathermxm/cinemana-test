@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.5';
+  var VERSION = '2.9.8';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -3653,6 +3653,43 @@
     });
     return on.filter(function (S) { return S.hijri; }).concat(on.filter(function (S) { return !S.hijri; })).slice(0, 3);   // المناسبات الهجرية أولاً
   }
+  /* ---- 🎨 شكل المواسم (2.9.6): class ssn-XXX على <html> حسب التاريخ (الألوان والرسمة بـ style.css) ----
+     store('seasonLook'): 'auto' (الافتراضي) أو 'off' أو اسم موسم للتجربة. يتفحص مرة بالفتحة وكل 6 ساعات، بلا أي طلب. */
+  var LOOKS = [   // k = الألوان والرسمة (ssn-)، g = الكتابة (ssg-)
+    { k: 'ramadan', g: 'ramadan', t: '🌙 رمضان', f: function (d) { var n = d.getTime(); for (var y in RAMADAN) { var st = new Date(RAMADAN[y] + 'T00:00:00').getTime(); if (n >= st && n < st + 30 * 864e5) return true; } return false; } },
+    { k: 'eid', g: 'fitr', t: '🎉 عيد الفطر', hijri: '2027-03-10', before: 1, after: 3 },
+    { k: 'eid', g: 'adha', t: '🎉 عيد الأضحى', hijri: '2027-05-17', before: 1, after: 4 },
+    { k: 'muharram', g: 'muharram', t: '🏴 محرم', hijri: '2027-06-06', before: 0, after: 10 },
+    { k: 'mawlid', g: 'mawlid', t: '🕌 المولد النبوي', hijri: '2027-08-15', before: 3, after: 2 },
+    { k: 'national', g: 'national', t: '🇮🇶 العيد الوطني', from: '10-01', to: '10-04' },
+    { k: 'mom', g: 'mom', t: '💐 عيد الأم', from: '03-18', to: '03-21' },
+    { k: 'spring', g: 'nowruz', t: '🌸 نوروز', from: '03-20', to: '03-23' },
+    { k: 'winter', g: 'newyear', t: '🎆 رأس السنة', from: '12-25', to: '01-03' },
+    { k: 'winter', g: 'winter', t: '❄️ الشتاء', from: '12-01', to: '02-15' },
+    { k: 'spring', g: 'spring', t: '🌸 الربيع', from: '03-10', to: '04-30' },
+    { k: 'summer', g: 'summer', t: '☀️ الصيف', from: '06-15', to: '08-31' },
+    { k: 'autumn', g: 'autumn', t: '🍂 الخريف', from: '10-05', to: '11-25' }
+  ];
+  function lookNow(d) {
+    var m = store('seasonLook') || 'auto';
+    if (m === 'off') return null;
+    if (m !== 'auto') { for (var j = 0; j < LOOKS.length; j++) if (LOOKS[j].g === m || LOOKS[j].k === m) return LOOKS[j]; return null; }
+    d = d || new Date();
+    var md = function (x) { var a = x.split('-'); return +a[0] * 100 + +a[1]; }, t = (d.getMonth() + 1) * 100 + d.getDate();
+    for (var i = 0; i < LOOKS.length; i++) {   // الترتيب = الأولوية: الدينية، بعدين الوطني وعيد الأم، بعدين الفصول
+      var L = LOOKS[i];
+      if (L.f ? L.f(d) : L.hijri ? hijriNear(L.hijri, L.before, L.after, d.getTime()) : (function (a, b) { return a <= b ? t >= a && t <= b : t >= a || t <= b; })(md(L.from), md(L.to))) return L;
+    }
+    return null;
+  }
+  var lookCur = [];
+  function seasonLook() {
+    var L = lookNow(), k = L ? ['ssn-' + L.k, 'ssg-' + L.g] : [], R = document.documentElement.classList;
+    if (k.join() === lookCur.join()) return;
+    lookCur.forEach(function (c) { R.remove(c); });
+    k.forEach(function (c) { R.add(c); });
+    lookCur = k;
+  }
   function tmKwIds(names) {
     return Promise.all(names.map(function (n) {
       return tmdb('search/keyword', { query: n }, 60 * 864e5).then(function (d) {
@@ -3902,10 +3939,39 @@
       whenIdle(function () { if (current !== me) return; d.innerHTML = rowHTML('⏱️ مسلسلات قصيرة (حلقات قليلة)', l.slice(0, 20), 'short'); bindCards(d); });
     });
   }
+  /* ---- 🔟 الأكثر مشاهدة هالأسبوع: ترند TMDB (أفلام + مسلسلات) ← بس الموجود بسينمانا، أول 10 بالترتيب ---- */
+  function top10Row(box, me) {
+    if (!box || !tmOn()) return;
+    persisted('top10', function () {
+      return Promise.all([1, 2].map(function (pg) { return tmdb('trending/all/week', { page: pg }, 12 * 3600e3).then(function (d) { return d.results || []; }).catch(function () { return []; }); }))
+        .then(function (r) {
+          var l = r[0].concat(r[1]).filter(function (x) { return (x.media_type === 'movie' || x.media_type === 'tv') && !x.adult; });
+          // دفعات صغيرة بالخلفية، ونوقف أول ما نلگى 10 (حتى ما نطابق 40 بلا داعي)
+          var out = [], seen = {}, i = 0;
+          var step = function () {
+            if (out.length >= 10 || i >= l.length) return Promise.resolve(out.slice(0, 10));
+            var b = l.slice(i, i + 6); i += 6;
+            return tmRow(b, null, 6, true).then(function (xs) { xs.forEach(function (x) { if (!seen[x.root || x.nb] && out.length < 10) { seen[x.root || x.nb] = 1; out.push(x); } }); return step(); });
+          };
+          return step();
+        });
+    }, 12 * 3600e3).catch(function () { return []; }).then(function (l) {
+      if (current !== me || l.length < 5) return;
+      remember(l);
+      whenIdle(function () {
+        if (current !== me) return;
+        box.innerHTML = rowHTML('🔟 الأكثر مشاهدة هالأسبوع', l);
+        $$('.card .poster', box).forEach(function (p, n) { p.insertAdjacentHTML('beforeend', '<span class="rank">' + (n + 1) + '</span>'); });
+        bindCards(box);
+      });
+    });
+  }
   function extraHomeRows(box, me) {
     if (!box || isKids() || !tmOn()) return;
     var R = ramadanNow();
+    var dT = document.createElement('div'); box.appendChild(dT);
     var d0 = document.createElement('div'), d1 = document.createElement('div'), d2 = document.createElement('div'); box.appendChild(d0); box.appendChild(d1); box.appendChild(d2);
+    setTimeout(function () { if (current === me) top10Row(dT, me); }, 1000);
     setTimeout(function () { seasonRows(d0, me); }, 1500);
     if (R) ramadanSeries(R).then(function (l) { if (current !== me || l.length < 3) return; d1.innerHTML = rowHTML('🌙 مسلسلات رمضان ' + R.y, l.slice(0, 20), function (p) { return Promise.resolve(p ? [] : l); }); bindCards(d1); });
     setTimeout(function () {
@@ -4466,6 +4532,8 @@
       opt('rm', 'on', 'دائماً ظاهر', store('ramadanMode') === 'on') + opt('rm', 'off', 'مخفي', store('ramadanMode') === 'off') + '</div>' +
       '<h2>🎄 أشرطة المواسم بالرئيسية</h2><p class="hint">الكرسمس، رأس السنة، الشتاء، عيد الحب، عيد الأم، الصيف، المدارس، الهالوين، عيد الفطر، عيد الأضحى، المولد النبوي: كل شريط يطلع قرب مناسبته ويختفي بعدها.' + (seasonsNow().length ? ' هسه ظاهر: ' + esc(seasonsNow().map(function (S) { return S.t; }).join('، ')) + '.' : '') + '</p><div class="chips">' +
       opt('ssn', 'auto', 'تلقائي (بموسمها)', store('seasonMode') !== 'off') + opt('ssn', 'off', 'مخفية', store('seasonMode') === 'off') + '</div>' +
+      '<h2>🎨 شكل المواسم والمناسبات</h2><p class="hint">الألوان ورسمة صغيرة وكتابة المناسبة بالواجهة تتبدل وحدها: رمضان، العيدين، محرم، المولد، العيد الوطني، عيد الأم، الشتاء، الربيع، الصيف، الخريف.' + (lookNow() ? ' هسه: ' + esc(lookNow().t) + '.' : '') + '</p><div class="chips">' +
+      opt('lk', 'auto', 'تلقائي', (store('seasonLook') || 'auto') !== 'off') + opt('lk', 'off', 'الشكل العادي دائماً', store('seasonLook') === 'off') + '</div>' +
       '<h2>🖼️ شاشة التوقف السينمائية</h2><div class="chips">' + [[0, 'مطفية'], [3, 'بعد 3 دقايق'], [5, 'بعد 5 دقايق'], [10, 'بعد 10 دقايق']].map(function (o) { return opt('sv', o[0], o[1], saverMins() === o[0]); }).join('') + '</div>' +
       '<h2>▶ المعاينة التلقائية (مثل نتفلكس)</h2><p class="hint">تقف على فلم بالواجهة أو تفتح صفحته، وبعد ثانيتين يشتغل مقطع منه بالخلفية.</p><div class="chips">' +
       opt('pv', 'on', 'شغّالة', previewOn()) + opt('pv', 'off', 'مطفية', !previewOn()) +
@@ -4498,6 +4566,7 @@
         else if (g === 'spv') store('noSpritePv', v === 'off');
         else if (g === 'rm') { store('ramadanMode', v); var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = !ramadanNow(); }
         else if (g === 'ssn') store('seasonMode', v);
+        else if (g === 'lk') { store('seasonLook', v); seasonLook(); }
         else if (g === 'sv') { store('saverMins', +v); armSaver(); }
         else if (g === 'tr') store('noTrailers', v === 'off');
         else if (g === 'x') { if (v === 'send') sendDiag('تشخيص', ($('#diag') || {}).textContent); else if (v === 'pdiag') go(renderPlayDiag); else if (v === 'plog') go(renderPlayLog); else if (v === 'cut') cutDiag(); else if (v === 'hid') hiddenDiag(); else if (v === 'hud') { perfHud(!store('perfHud')); toast(store('perfHud') ? 'عداد السرعة شغّال (فوگ يسار). اضغط مرة ثانية حتى تطفيه' : 'انطفى عداد السرعة'); } else runDiag(); return; }
@@ -5675,6 +5744,7 @@
   document.addEventListener('click', function () { if (saverOn) stopSaver(false); else armSaver(); }, true);
   document.addEventListener('wheel', function () { if (saverOn) stopSaver(false); else armSaver(); }, true);
   armSaver();
+  seasonLook(); setInterval(seasonLook, 6 * 3600e3);
   applyProfile();
   openTab(profiles().length > 1 ? 'who' : 'home');
   ['nightMode', 'nightFail'].forEach(function (k) { localStorage.removeItem(k); });
