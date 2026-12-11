@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.5';
+  var VERSION = '2.10.6';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
@@ -439,6 +439,11 @@
     side.classList.toggle('open', inSide);
     if (!inSide && view.contains(e.target)) lastContentFocus = e.target;
   });
+  // 2.10.5: Safari بالآيفون ما يعطي focus للزر من تلمسه، فالرجوع ما چان يعرف وين چنت (يرجع لأول الصفحة). نحفظ آخر شي لمسته
+  document.addEventListener('click', function (e) {
+    var f = e.target && e.target.closest && e.target.closest('.f');
+    if (f && view.contains(f)) lastContentFocus = f;
+  }, true);
 
   /* ================= screens & navigation ================= */
   // صفحات الشبكة (أفلام/مسلسلات/انمي/بحث) نحفظها مثل ما هي، حتى الرجوع يرجعك لنفس المكان والكارت
