@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.9.7';
+  var VERSION = '2.9.8';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
