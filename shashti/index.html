@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="شاشتي">
+<meta name="theme-color" content="#0d1320">
+<title>شاشتي</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --bg:#0d1320; --card:#161f33; --line:#24304a; --tx:#e9eef8; --mute:#8b97b1; --acc:#f2b84b; --acc2:#3fc1b0; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--tx); font-family:-apple-system,"Segoe UI",Tahoma,sans-serif; }
+  body { padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+  header svg { width:42px; height:42px; flex:none; }
+  h1 { font-size:22px; margin:0; }
+  .sub { color:var(--mute); font-size:13px; margin-top:2px; }
+  .bar { display:flex; gap:8px; margin-bottom:10px; }
+  input { flex:1; min-width:0; background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:16px; direction:ltr; text-align:right; }
+  input::placeholder { color:var(--mute); }
+  button { background:var(--card); color:var(--tx); border:1px solid var(--line); border-radius:12px; padding:11px 14px; font-size:15px; cursor:pointer; font-family:inherit; }
+  button.main { background:var(--acc); color:#1b1400; border-color:var(--acc); font-weight:700; }
+  button:focus, .item:focus, input:focus { outline:3px solid var(--acc2); outline-offset:2px; }
+  .msg { min-height:20px; color:var(--acc2); font-size:14px; margin:4px 2px 12px; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .tabs button.on { border-color:var(--acc); color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px; }
+  .item { position:relative; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; cursor:pointer; }
+  .thumb { position:relative; height:0; padding-bottom:56.25%; background:#0a0f19 center/cover no-repeat; color:var(--mute); font-size:30px; }
+  .thumb span { position:absolute; top:50%; left:0; right:0; text-align:center; margin-top:-20px; }
+  .meta { padding:8px 10px 10px; }
+  .t { font-size:14px; line-height:1.35; max-height:2.7em; overflow:hidden; }
+  .k { font-size:12px; color:var(--mute); margin-top:4px; }
+  .del { position:absolute; top:6px; left:6px; width:30px; height:30px; padding:0; border-radius:50%; background:rgba(0,0,0,.65); border:0; font-size:15px; }
+  .empty { color:var(--mute); text-align:center; padding:40px 10px; line-height:1.8; }
+  #player { position:fixed; top:0; left:0; right:0; bottom:0; background:#000; z-index:9; display:none; flex-direction:column; }
+  #player.on { display:flex; }
+  #player .top { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:calc(env(safe-area-inset-top) + 8px) 12px 8px; }
+  #player .pt { font-size:14px; color:var(--mute); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #frame { flex:1; width:100%; border:0; }
+  /* التلفزيون */
+  body.tv { padding:40px 70px; font-size:22px; }
+  body.tv h1 { font-size:36px; } body.tv .sub { font-size:20px; }
+  body.tv header svg { width:64px; height:64px; }
+  body.tv input, body.tv button { font-size:24px; padding:16px 20px; }
+  body.tv .grid { grid-template-columns:repeat(5,1fr); gap:24px; }
+  body.tv .t { font-size:22px; } body.tv .k { font-size:18px; }
+  body.tv .item:focus { transform:scale(1.05); outline-width:5px; }
+  body.tv .del { display:none; }
+  body.tv .msg { font-size:22px; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="9" width="58" height="40" rx="9" fill="#161f33" stroke="#3fc1b0" stroke-width="3"/><path d="M27 20v18l15-9z" fill="#f2b84b"/><path d="M22 56h20" stroke="#3fc1b0" stroke-width="4" stroke-linecap="round"/></svg>
+  <div><h1>شاشتي</h1><div class="sub" id="sub">فيديوهاتك وقوائمك وقنواتك المفضلة من يوتيوب</div></div>
+</header>
+
+<div class="bar">
+  <input id="url" placeholder="الصق رابط فيديو أو قائمة أو قناة" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="main" id="add">إضافة</button>
+</div>
+<div class="bar">
+  <input id="q" placeholder="ابحث بيوتيوب" autocomplete="off" dir="auto">
+  <button id="go">بحث</button>
+</div>
+<div class="msg" id="msg"></div>
+
+<div class="tabs" id="tabs">
+  <button data-f="all" class="on">الكل</button>
+  <button data-f="v">فيديوهات</button>
+  <button data-f="p">قوائم</button>
+  <button data-f="c">قنوات</button>
+</div>
+<div class="grid" id="grid"></div>
+
+<div id="player">
+  <div class="top"><button id="close">✕ رجوع</button><div class="pt" id="ptitle"></div><button id="ext">افتح بيوتيوب</button></div>
+  <iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var KEY = 'shashti.items';
+  var TV = !!(window.PalmServiceBridge || /web0s|webos/i.test(navigator.userAgent));
+  if (TV) document.body.className = 'tv';
+  var $ = function (id) { return document.getElementById(id); };
+  var items = load(), filter = 'all', msgT = 0;
+
+  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) { say('ما كدرت أحفظ بهذا المتصفح'); } }
+  function say(t) { $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(function () { $('msg').textContent = ''; }, 4000); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // يفهم كل أشكال روابط يوتيوب
+  function parse(u) {
+    u = String(u || '').trim(); var m;
+    if (/^[\w-]{11}$/.test(u)) return { k: 'v', id: u };
+    if ((m = u.match(/[?&]list=([\w-]{10,})/))) {
+      var v = u.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})/);
+      return { k: 'p', id: m[1], v: v ? v[1] : '' };
+    }
+    if ((m = u.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/))) return { k: 'v', id: m[1] };
+    if ((m = u.match(/\/channel\/(UC[\w-]{22})/)) || (m = u.match(/^(UC[\w-]{22})$/))) return { k: 'c', id: m[1] };
+    if ((m = u.match(/youtube\.com\/(@[^\/?#]+)/)) || (m = u.match(/^(@[\w.\-]+)$/))) return { k: 'h', id: decodeURIComponent(m[1]) };
+    return null;
+  }
+  function watchUrl(it) {
+    if (it.k === 'v') return 'https://www.youtube.com/watch?v=' + it.id;
+    if (it.k === 'p') return 'https://www.youtube.com/playlist?list=' + it.id;
+    return 'https://www.youtube.com/channel/' + it.id;
+  }
+  function embedUrl(it) {
+    var q = '?autoplay=1&playsinline=1&rel=0&modestbranding=1';
+    if (it.k === 'v') return 'https://www.youtube-nocookie.com/embed/' + it.id + q;
+    var list = it.k === 'c' ? 'UU' + it.id.slice(2) : it.id;   // قائمة «كل فيديوهات القناة»
+    return 'https://www.youtube-nocookie.com/embed/videoseries' + q + '&list=' + list;
+  }
+  function thumb(it) { return it.k === 'v' ? 'https://i.ytimg.com/vi/' + it.id + '/hqdefault.jpg' : (it.v ? 'https://i.ytimg.com/vi/' + it.v + '/hqdefault.jpg' : ''); }
+  var KIND = { v: 'فيديو', p: 'قائمة تشغيل', c: 'قناة' };
+
+  // العنوان من خدمة oEmbed العامة (بدون مفتاح)
+  function fetchTitle(it) {
+    if (it.k === 'c') return;
+    var x = new XMLHttpRequest();
+    x.open('GET', 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(watchUrl(it)));
+    x.onload = function () {
+      try { var d = JSON.parse(x.responseText); if (d.title) { it.title = d.title; if (d.thumbnail_url && !thumb(it)) it.img = d.thumbnail_url; save(); render(); } } catch (e) { /* */ }
+    };
+    x.send();
+  }
+
+  function add() {
+    var raw = $('url').value, it = parse(raw);
+    if (!it) { say('هذا مو رابط يوتيوب أعرفه'); return; }
+    if (it.k === 'h') { say('روابط @ للقنوات ما تشتغل هنا. افتح القناة، واختار «مشاركة» ← «نسخ معرّف القناة»، والصقه (يبدأ بـ UC)'); return; }
+    for (var i = 0; i < items.length; i++) if (items[i].k === it.k && items[i].id === it.id) { say('موجود من قبل'); return; }
+    it.title = KIND[it.k] + ' جديد'; it.t = Date.now();
+    items.unshift(it); save(); render(); fetchTitle(it);
+    $('url').value = ''; say('✓ انضاف');
+  }
+
+  function render() {
+    var list = items.filter(function (it) { return filter === 'all' || it.k === filter; });
+    var g = $('grid');
+    if (!list.length) {
+      g.innerHTML = '<div class="empty">' + (items.length ? 'ماكو شي بهذا القسم' :
+        'ماكو شي محفوظ بعد.<br>انسخ رابط فيديو أو قائمة تشغيل أو قناة من يوتيوب، والصقه فوگ واضغط «إضافة».') + '</div>';
+      return;
+    }
+    g.innerHTML = list.map(function (it) {
+      var img = thumb(it) || it.img || '';
+      return '<div class="item" tabindex="0" data-i="' + items.indexOf(it) + '">' +
+        '<div class="thumb"' + (img ? ' style="background-image:url(\'' + img + '\')"' : '') + '>' + (img ? '' : '<span>' + (it.k === 'c' ? '📺' : '▶') + '</span>') + '</div>' +
+        '<div class="meta"><div class="t">' + esc(it.title || '') + '</div><div class="k">' + KIND[it.k] + '</div></div>' +
+        '<button class="del" title="حذف" data-del="1">✕</button></div>';
+    }).join('');
+  }
+
+  // ===== التشغيل =====
+  var cur = null;
+  function luna(uri, params, cb) {
+    try { var b = new window.PalmServiceBridge(); b.onservicecallback = function (m) { try { cb && cb(JSON.parse(m)); } catch (e) { /* */ } }; b.call(uri, JSON.stringify(params)); window.__lb = b; return true; } catch (e) { return false; }
+  }
+  // بالتلفزيون: يوتيوب ما يشتغل داخل تطبيق منصّب يدوياً، فيفتح بتطبيق يوتيوب الرسمي
+  function tvOpen(target) {
+    var ids = ['youtube.leanback.v4', 'youtube.leanback.v3'];
+    (function go(k) {
+      if (k >= ids.length) { say('ما كدرت أفتح تطبيق يوتيوب. تأكد إنه منصّب بالتلفزيون'); return; }
+      var params = target ? { contentTarget: target } : {};
+      if (!luna('luna://com.webos.applicationManager/launch', { id: ids[k], params: params }, function (r) { if (r && r.returnValue === false) go(k + 1); }))
+        say('هذا يشتغل بس على التلفزيون');
+    })(0);
+  }
+  function play(it) {
+    if (TV) {
+      var t = it.k === 'v' ? 'v=' + it.id : 'list=' + (it.k === 'c' ? 'UU' + it.id.slice(2) : it.id);
+      say('جاي أفتحه بيوتيوب… ارجع بزر الرجوع'); tvOpen('https://www.youtube.com/tv?' + t); return;
+    }
+    cur = it; $('ptitle').textContent = it.title || ''; $('frame').src = embedUrl(it); $('player').className = 'on';
+    $('close').focus();
+  }
+  function closePlayer() { $('frame').src = 'about:blank'; $('player').className = ''; cur = null; }
+  function search() {
+    var q = $('q').value.trim(); if (!q) return;
+    var url = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+    if (TV) tvOpen('https://www.youtube.com/tv#/search?q=' + encodeURIComponent(q)); else window.open(url, '_blank');
+  }
+
+  // ===== الأحداث =====
+  $('add').onclick = add;
+  $('url').onkeydown = function (e) { if (e.keyCode === 13) add(); };
+  $('go').onclick = search;
+  $('q').onkeydown = function (e) { if (e.keyCode === 13) search(); };
+  $('close').onclick = closePlayer;
+  $('ext').onclick = function () { if (cur) window.open(watchUrl(cur), '_blank'); };
+  $('tabs').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    filter = b.getAttribute('data-f');
+    [].forEach.call($('tabs').children, function (x) { x.className = x === b ? 'on' : ''; });
+    render();
+  };
+  $('grid').onclick = function (e) {
+    var card = e.target.closest('.item'); if (!card) return;
+    var it = items[+card.getAttribute('data-i')];
+    if (e.target.getAttribute('data-del')) {
+      if (confirmDel(it)) { items.splice(items.indexOf(it), 1); save(); render(); }
+      return;
+    }
+    play(it);
+  };
+  var pendingDel = null;
+  function confirmDel(it) {   // ضغطتين للحذف بدل نافذة تأكيد (النوافذ توگف التلفزيون)
+    if (pendingDel === it) { pendingDel = null; return true; }
+    pendingDel = it; say('اضغط ✕ مرة ثانية حتى ينحذف'); setTimeout(function () { pendingDel = null; }, 3000); return false;
+  }
+
+  // ريموت التلفزيون: أسهم + OK + رجوع
+  function focusables() { return [].slice.call(document.querySelectorAll('#url,#add,#q,#go,#tabs button,.item')); }
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    if (k === 461 || k === 27 || (k === 8 && document.activeElement.tagName !== 'INPUT')) {
+      if (cur) { closePlayer(); e.preventDefault(); return; }
+      if (TV && k === 461) { try { window.PalmSystem && window.PalmSystem.platformBack && window.PalmSystem.platformBack(); } catch (er) { /* */ } }
+      return;
+    }
+    if (!TV || cur) return;
+    var a = document.activeElement;
+    if (k === 13 && a && a.classList && a.classList.contains('item')) { play(items[+a.getAttribute('data-i')]); e.preventDefault(); return; }
+    if (k === 36 || k === 37 || k === 38 || k === 39 || k === 40) {
+      if (a && a.tagName === 'INPUT' && (k === 37 || k === 39)) return;
+      var f = focusables(), r = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
+      if (!r || f.indexOf(a) < 0) { f[0].focus(); e.preventDefault(); return; }
+      var best = null, bd = 1e9, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      f.forEach(function (el) {
+        if (el === a) return; var q = el.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, dx = x - cx, dy = y - cy;
+        var ok = k === 37 ? dx < -5 : k === 39 ? dx > 5 : k === 38 ? dy < -5 : dy > 5;
+        if (!ok) return;
+        var d = (k === 37 || k === 39) ? Math.abs(dx) + Math.abs(dy) * 3 : Math.abs(dy) + Math.abs(dx) * 0.6;
+        if (d < bd) { bd = d; best = el; }
+      });
+      if (best) { best.focus(); if (best.scrollIntoView) best.scrollIntoView({ block: 'nearest' }); }
+      e.preventDefault();
+    }
+  });
+
+  if (TV) $('sub').textContent = 'اختار شي واضغط OK، وراح ينفتح بتطبيق يوتيوب';
+  render();
+  if (TV) setTimeout(function () { var f = document.querySelector('.item') || $('url'); f.focus(); }, 50);
+})();
+</script>
+</body>
+</html>
