@@ -18,6 +18,7 @@
     if (window.AndroidBridge) { var tv = false; try { tv = window.AndroidBridge.isTv(); } catch (e) { /* */ } return tv ? 'android-tv' : 'android-tab'; }
     if (/iPhone|iPod/.test(ua)) return 'web-iphone';
     if (/iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return 'web-ipad';
+    if (window.tizen || /Tizen/i.test(ua)) return 'samsung-tv';
     if (/Web0S|webOS|NetCast/i.test(ua) || location.protocol === 'file:') return 'lg-tv';
     return 'web';
   }
