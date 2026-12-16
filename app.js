@@ -2,11 +2,31 @@
 (function () {
   'use strict';
 
-  var VERSION = '2.10.6';
+  var VERSION = '2.10.7';
   window.__ver = VERSION;
   var API_PATH = 'https://cinemana.shabakaty.com/api/android/';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BKSP: 8,
-    PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412 };
+    PLAY: 415, PAUSE: 19, PLAYPAUSE: 10252, STOP: 413, FF: 417, RW: 412, TBACK: 10009 };
+  // 2.10.7: تلفزيون سامسونج (Tizen): نفس تطبيق LG، بس زر الرجوع 10009 وأزرار التشغيل لازم تنسجّل
+  var TIZEN = !!window.tizen || /Tizen/i.test(navigator.userAgent);
+  if (TIZEN) (function () {
+    var ks = ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaFastForward', 'MediaRewind',
+      'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue'];
+    try {
+      var d = window.tizen && tizen.tvinputdevice; if (!d) return;
+      if (d.registerKeyBatch) d.registerKeyBatch(ks, null, function () { ks.forEach(function (k) { try { d.registerKey(k); } catch (e) { /* */ } }); });
+      else ks.forEach(function (k) { try { d.registerKey(k); } catch (e) { /* */ } });
+    } catch (e) { /* */ }
+  })();
+  // شاشة التوقف مال سامسونج تطلع فوگ الفيلم إذا ما طفيناها أثناء التشغيل
+  function tvSaver(on) {
+    if (!TIZEN) return;
+    try { var ac = window.webapis && webapis.appcommon; if (ac) ac.setScreenSaver(on ? ac.AppCommonScreenSaverState.SCREEN_SAVER_ON : ac.AppCommonScreenSaverState.SCREEN_SAVER_OFF); } catch (e) { /* */ }
+  }
+  function appExit() {
+    if (TIZEN) { try { tizen.application.getCurrentApplication().exit(); return; } catch (e) { /* */ } }
+    window.close();
+  }
 
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -1423,7 +1443,7 @@
     var me = current, timer = 0;
     view.innerHTML = '<div class="page search-page"><div class="page-title">بحث</div>' +
       '<div class="sbar"><button class="f micbtn" id="mic" title="بحث صوتي">🎤</button><button class="f key vlang" id="vlang" title="لغة الصوت">' + (voiceLang() === 'en-US' ? 'EN' : 'ع') + '</button>' +
-      '<button class="f micbtn" id="phoneBtn" title="اكتب من موبايلك">📱</button><div class="qbox" id="qbox"></div>' +
+      (TIZEN ? '' : '<button class="f micbtn" id="phoneBtn" title="اكتب من موبايلك">📱</button>') + '<div class="qbox" id="qbox"></div>' +
       '<input id="vin" class="vin" type="search" autocomplete="off" placeholder="احچي أو اكتب…"><div class="chips">' + TYPES.map(function (o) {
         return '<button class="f chip' + (st.type === o[0] ? ' on' : '') + '" data-t="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div></div>' +
@@ -1463,6 +1483,7 @@
     function run(focusResults) {
       store('searchState', st);
       var box = $('#sres');
+      if (!box || current !== me) return;   // 2.10.7: المؤقت يشتغل بعد ما طلعنا من صفحة البحث
       if (st.q.trim().length < 2) { box.innerHTML = ''; return; }
       var q = st.q.trim();
       box.innerHTML = '<div class="msg" style="margin-top:30px">جاري البحث…</div>';
@@ -1505,7 +1526,7 @@
       $('#vlang').textContent = voiceLang() === 'en-US' ? 'EN' : 'ع';
       toast(voiceLang() === 'en-US' ? '🎤 البحث بالصوت صار إنكليزي' : '🎤 البحث بالصوت صار عربي', 2500);
     };
-    $('#phoneBtn').onclick = function () { phoneTyping(function (t) { st.q = t; drawQ(); clearTimeout(timer); run(true); }); };
+    if ($('#phoneBtn')) $('#phoneBtn').onclick = function () { phoneTyping(function (t) { st.q = t; drawQ(); clearTimeout(timer); run(true); }); };
     // أول شي نجرب التعرف على الصوت المدمج بالمتصفح، وإذا التلفزيون ما يدعمه نرجع لكيبورد التلفزيون
     $('#mic').onclick = function () {
       if (!SR || store('srFail')) return vkbMic();
@@ -2396,6 +2417,7 @@
   // الإعلان يفتح بتطبيق يوتيوب بالتلفزيون (يوتيوب يرفض يشتغل داخل تطبيقات مثبّتة يدوياً)
   function openTrailer(url) {
     var id = ytId(url); if (!id) { toast('ماكو إعلان لهذا العنوان'); return; }
+    if (TIZEN) { tizenYT(id); return; }
     var tries = ['youtube.leanback.v4', 'youtube.leanback.v3'];
     var attempt = function (k) {
       if (k >= tries.length) { toast('ما كدرت أفتح تطبيق يوتيوب. تأكد إنه منصّب بالتلفزيون', 5000); return; }
@@ -2405,6 +2427,18 @@
     };
     toast('🎬 جاي أفتح الإعلان بيوتيوب… ارجع بزر الرجوع', 3500);
     attempt(0);
+  }
+  // سامسونج: يوتيوب رقمه 111299001912، نعطيه رقم الفيديو، وإذا ما قبل نفتحه بس
+  function tizenYT(id) {
+    var A = window.tizen && tizen.application, YT = '111299001912';
+    if (!A) { toast('هذا الخيار يشتغل بس على التلفزيون'); return; }
+    toast('🎬 جاي أفتح الإعلان بيوتيوب… ارجع بزر الرجوع', 3500);
+    var plain = function () { try { A.launch(YT, null, function () { toast('ما كدرت أفتح تطبيق يوتيوب. تأكد إنه منصّب بالتلفزيون', 5000); }); } catch (e) { toast('ما كدرت أفتح يوتيوب', 4000); } };
+    try {
+      var ctl = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/view', null, null, null,
+        [new tizen.ApplicationControlData('PAYLOAD', [JSON.stringify({ values: 'v=' + id })])]);
+      A.launchAppControl(ctl, YT, null, plain);
+    } catch (e) { plain(); }
   }
   function closeTrailer() { var t = $('#trailer'); t.innerHTML = ''; t.hidden = true; if (t._back) focus(t._back); }
 
@@ -4609,10 +4643,10 @@
       '<h2>مدة ظهور شريط التحكم</h2><div class="chips">' + [3, 5, 8, 15].map(function (x) { return opt('os', x, x + ' ثواني', osdSecs() === x); }).join('') + '</div>' +
       '<h2>مؤشر الريموت يظهر شريط التحكم</h2><div class="chips">' + opt('po', 'always', 'أي حركة', (store('ptrOsd') || 'bottom') === 'always') +
       opt('po', 'bottom', 'بس إذا نزلته لأسفل الشاشة', (store('ptrOsd') || 'bottom') === 'bottom') + opt('po', 'never', 'أبداً', store('ptrOsd') === 'never') + '</div>' +
-      (TVX ? '<h2>📱 ريموت الآيفون</h2><p class="hint">صوّر QR بالآيفون ويصير ريموت للتطبيق: أسهم، تشغيل، تقديم، كيبورد عربي، المقص والترجمة، وتختار فلم من الموبايل يشتغل هنا. ' + (store('rmOn') ? 'الريموت مفعّل ويشتغل وحده ويا التطبيق.' : '') + '</p><div class="chips">' + opt('rmt', 'qr', '📱 اعرض الـ QR', false) + (store('rmOn') ? opt('rmt', 'off', 'إطفاء الريموت', false) : '') + '</div>' : '') +
+      (TVX && !TIZEN ? '<h2>📱 ريموت الآيفون</h2><p class="hint">صوّر QR بالآيفون ويصير ريموت للتطبيق: أسهم، تشغيل، تقديم، كيبورد عربي، المقص والترجمة، وتختار فلم من الموبايل يشتغل هنا. ' + (store('rmOn') ? 'الريموت مفعّل ويشتغل وحده ويا التطبيق.' : '') + '</p><div class="chips">' + opt('rmt', 'qr', '📱 اعرض الـ QR', false) + (store('rmOn') ? opt('rmt', 'off', 'إطفاء الريموت', false) : '') + '</div>' : '') +
       '<h2>سجل المشاهدة</h2><div class="chips">' + opt('c', 'clear', 'مسح سجل المشاهدة', false) + '</div>' +
-      '<h2>وضع المطوّر (حتى ما ينمسح التطبيق)</h2><p class="hint">وضع المطوّر يبقى حوالي 41 يوم. اضغط «جدّد الآن» مرة بالشهر ويرجع العداد لـ 999 ساعة. ' +
-      (devAge() !== null ? 'آخر تجديد: قبل ' + devAge() + ' يوم.' : '') + '</p><div class="chips">' + opt('dv', 'renew', '🔄 جدّد الآن', false) + '</div>' +
+      (TIZEN ? '' : '<h2>وضع المطوّر (حتى ما ينمسح التطبيق)</h2><p class="hint">وضع المطوّر يبقى حوالي 41 يوم. اضغط «جدّد الآن» مرة بالشهر ويرجع العداد لـ 999 ساعة. ' +
+      (devAge() !== null ? 'آخر تجديد: قبل ' + devAge() + ' يوم.' : '') + '</p><div class="chips">' + opt('dv', 'renew', '🔄 جدّد الآن', false) + '</div>') +
       '<h2>☁️ حساب سينمانا (مزامنة ويا الموبايل)</h2><p class="hint">' + (loggedIn() ? 'مسجّل باسم: <b>' + esc(acct().name || acct().user || '') + '</b>. «تابع المشاهدة» و«المشاهدة لاحقاً» و«المفضلة» تطلع بالرئيسية.' :
         'سجّل بحسابك حتى يطلع نفس «تابع المشاهدة» و«المفضلة» اللي بموبايلك.') + '</p><div class="chips">' +
       (loggedIn() ? opt('ac', 'out', 'تسجيل خروج', false) : opt('ac', 'in', 'تسجيل الدخول', false)) + '</div>' +
@@ -4857,7 +4891,7 @@
   document.addEventListener('keydown', hudKey, true);
   if (store('perfHud')) setTimeout(function () { perfHud(true); }, 0);
   // سجل التشغيل: كل بداية وتقطيع وخطأ وتبديل سيرفر/جودة ينحفظ بالجهاز (آخر 60)، حتى نعرف المشكلة بدون صور
-  function deviceName() { return window.AndroidBridge ? 'أندرويد' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'آيفون/آيباد' : window.__rotated ? 'متصفح' : 'تلفزيون LG'; }
+  function deviceName() { return window.AndroidBridge ? 'أندرويد' : /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'آيفون/آيباد' : window.__rotated ? 'متصفح' : TIZEN ? 'تلفزيون سامسونج' : 'تلفزيون LG'; }
   // 📤 بدل تصوير الشاشة: يبعث نص الفحص لـ Sentry (crash.js). بالويب يحتاج رمز الإعداد الجديد اللي بيه Sentry
   function sendDiag(title, txt) {
     txt = String(txt || '').trim();
@@ -5186,7 +5220,7 @@
     accAdd(KIND.continueW, metaId); accAdd(KIND.history, item.nb);
     P.userSub = false; P.lastSaveS = -1;
     P.item = item; P.show = show || null; P.next = nextFn || null; P.files = []; P.subs = []; P.sub = null; P.cues = []; P.dom = null; P.lastT = 0; P.tried = {};
-    P.el.hidden = false; $('#menu').hidden = true; $('#spinner').hidden = false;
+    P.el.hidden = false; $('#menu').hidden = true; $('#spinner').hidden = false; tvSaver(false);
     $('#osdTitle').textContent = item.title || '';
     P.prev = prevFn || null; P.can = canFn || null;
     if (!show) P.eps = null;
@@ -5322,7 +5356,7 @@
     clearTimeout(stallT);
     P.pre = null;
     P.v.pause(); P.v.removeAttribute('src'); P.v.load();
-    P.el.hidden = true; P.el.classList.remove('osd');
+    P.el.hidden = true; P.el.classList.remove('osd'); tvSaver(true);
     // صفحة التفاصيل نعيد رسمها (حتى يتحدث «إكمال»)، وباقي الصفحات نرجع لنفس المكان بدل ما تنرسم من الأول
     if ($('.det', view) && current) current();
     else { var lf = lastContentFocus; if (lf && view.contains(lf)) lf.focus(); else focus(firstContent()); }
@@ -5739,7 +5773,7 @@
   function onKey(e) {
     keyAt = Date.now();
     var k = e.keyCode, inPlayer = !P.el.hidden, act = document.activeElement;
-    var isBack = k === KEY.BACK || k === KEY.ESC || (k === KEY.BKSP && (!act || act.tagName !== 'INPUT') && !(view._typing && $('.kb', view)));
+    var isBack = k === KEY.BACK || k === KEY.TBACK || k === KEY.ESC || (k === KEY.BKSP && (!act || act.tagName !== 'INPUT') && !(view._typing && $('.kb', view)));
 
     // webOS يبعث أزرار وهمية لما مؤشر الريموت يظهر أو يختفي (1536/1537) — نتجاهلها
     if (k === 1536 || k === 1537 || k === 0 || k === 229) return;
@@ -5798,7 +5832,7 @@
       if (side.contains(act)) { focus(lastContentFocus || firstContent()); return; }
       if (back()) return;
       var now = Date.now();
-      if (now - lastBack < 2000) { window.close(); return; }
+      if (now - lastBack < 2000) { appExit(); return; }
       lastBack = now; toast('اضغط رجوع مرة ثانية للخروج');
       return;
     }
@@ -5879,7 +5913,7 @@
   // إذا نزلت للصفوف، نوقف معاينة الواجهة
   var lzT = 0; view.addEventListener('scroll', function () { if (TVX && !lzT) lzT = setTimeout(function () { lzT = 0; lazyIdle(); }, 200); });
   view.addEventListener('scroll', function () { if (PV.el && view.scrollTop > 380 && $('#heroVid') && $('#heroVid').contains(PV.el)) stopPreview(); });
-  setTimeout(devAuto, 4500);
+  if (!TIZEN) setTimeout(devAuto, 4500);
   setTimeout(checkNewEpisodes, 8000);
   setInterval(function () { if (ramadanNow()) checkNewEpisodes(); }, 2 * 3600e3);   // برمضان نفحص الحلقات الجديدة كل ساعتين
   if (ramadanNow()) { var rn = $('.nav[data-tab="ramadan"]'); if (rn) rn.hidden = false; }
